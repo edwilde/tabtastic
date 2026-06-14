@@ -47,19 +47,19 @@ async function render(): Promise<void> {
     return;
   }
   if (!ctx.projectId || !ctx.project) {
-    renderUnboundView(ctx.windowId, ctx.windowTitle ?? '');
+    renderUnboundView(ctx.windowId);
   } else {
     renderProjectView(ctx.project, ctx.windowTitle ?? '');
   }
 }
 
-async function renderUnboundView(windowId: number | undefined, windowTitle: string): Promise<void> {
+async function renderUnboundView(windowId: number | undefined): Promise<void> {
   const r = root();
   r.replaceChildren();
   r.append(el('h1', {}, ['Tabtastic!']));
   r.append(el('div', { class: 'window-meta' }, ['No project bound to this window']));
 
-  // Fetch existing projects + a title-based suggestion in parallel so the
+  // Fetch existing projects + a URL-based suggestion in parallel so the
   // dropdown and the auto-suggest banner can render in one pass.
   const [listResp, sugResp] = await Promise.all([
     send<ListProjectsResponse>({ type: 'listProjects' }),
@@ -71,13 +71,10 @@ async function renderUnboundView(windowId: number | undefined, windowTitle: stri
   const suggestion = sugResp.ok ? sugResp.suggestion : null;
 
   // Strong suggestion banner — shown above the form for one-click rebind when
-  // the window title already carries the project name (Chrome "Name window").
+  // the window's live tabs overlap a project's latest snapshot.
   if (suggestion && windowId !== undefined) {
     const banner = el('div', { class: 'banner' });
-    const lead =
-      suggestion.reason === 'name-window'
-        ? `This window is named "${suggestion.project.name}". Rebind to that project?`
-        : `Looks like project "${suggestion.project.name}". Rebind this window to it?`;
+    const lead = `Looks like project "${suggestion.project.name}" (matching tabs). Rebind this window to it?`;
     banner.append(el('div', {}, [lead]));
     const rebindBtn = el('button', { class: 'primary' }, [`Rebind to "${suggestion.project.name}"`]);
     rebindBtn.addEventListener('click', async () => {
@@ -95,7 +92,7 @@ async function renderUnboundView(windowId: number | undefined, windowTitle: stri
   const input = el('input', {
     type: 'text',
     placeholder: 'Project name',
-    value: windowTitle,
+    value: '',
     // Wire the input to the datalist below.
     autocomplete: 'off',
   }) as HTMLInputElement;
@@ -346,7 +343,7 @@ function renderFailurePanel(failures: RestoreFailure[]): void {
   root().append(panel);
 }
 
-// T23 — name-window restoration notice. After a restore, the new window is
+// T23 — window-name restoration notice. After a restore, the new window is
 // already bound to the project (so the popup will show the right name when
 // reopened), but Chrome's MV3 extension API can't set the OS-level window
 // name programmatically. Best we can do is tell the user how to re-apply it.

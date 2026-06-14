@@ -8,10 +8,10 @@ async function scheduleSave(windowId: number | undefined): Promise<void> {
   await debouncer.schedule(String(windowId), AUTOSAVE_DELAY_MS);
 }
 
-// T28 — windows whose title wasn't ready (or didn't match) at onCreated get one
-// more reconcile attempt once a tab finishes loading. Bounded to a single retry
-// per window per service-worker lifetime so a long-lived unbound window doesn't
-// re-run the pass on every tab load.
+// T28 — windows whose tab URLs weren't loaded (or didn't match) at onCreated
+// get one more reconcile attempt once a tab finishes loading. Bounded to a
+// single retry per window per service-worker lifetime so a long-lived unbound
+// window doesn't re-run the pass on every tab load.
 const reconcileTried = new Set<number>();
 async function maybeReconcile(windowId: number | undefined): Promise<void> {
   if (windowId === undefined || windowId < 0) return;
@@ -35,8 +35,9 @@ chrome.tabs.onUpdated.addListener((_id, info, tab) => {
   // on every favicon/title/loading transition.
   if (info.status !== 'complete' && info.groupId === undefined) return;
   void scheduleSave(tab.windowId);
-  // A completed load is the point at which the window title (and thus any
-  // "Name window" prefix) is reliably populated — retry auto-bind here.
+  // A completed load is the point at which tab URLs are populated (they're
+  // empty/pending while a restored window's tabs are still loading) — retry
+  // auto-bind here.
   if (info.status === 'complete') void maybeReconcile(tab.windowId);
 });
 chrome.tabs.onMoved.addListener((_id, info) => {

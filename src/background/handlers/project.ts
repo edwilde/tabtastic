@@ -1,7 +1,9 @@
 import { autoSave, bindings, ensureHydrated, storage } from '../runtime';
 import { updateIconsForWindow } from '../icon-state';
 import { reconcileBindings } from '../reconcile';
-import { bestTitleMatch } from '../../lib/match';
+import { bestUrlMatch } from '../../lib/match';
+import { latestSnapshotUrls } from '../../lib/snapshot';
+import { windowTabUrls } from '../window-urls';
 import type {
   DeleteProjectRequest,
   FindProjectByNameRequest,
@@ -43,9 +45,8 @@ chrome.runtime.onMessage.addListener((msg: Req, _sender, sendResponse) => {
         // Auto-bind any named-but-unbound windows before reporting state, so the
         // popup reflects the link without the user touching the dropdown.
         await reconcileBindings();
-        // T22 — populate: true so `title` is hydrated. When the user has set
-        // Chrome's "Name window" value, the OS title prefix surfaces through
-        // this field; otherwise it falls back to the active tab's title.
+        // populate: true so `tabs` is hydrated — windowTitle is informational
+        // and comes from the active tab's title.
         const win = await chrome.windows.getLastFocused({ populate: true });
         const wid = win.id;
         const projectId = wid !== undefined ? bindings.projectIdFor(wid) : undefined;
@@ -53,7 +54,7 @@ chrome.runtime.onMessage.addListener((msg: Req, _sender, sendResponse) => {
         sendResponse({
           ok: true,
           windowId: wid,
-          windowTitle: (win as unknown as { title?: string }).title ?? '',
+          windowTitle: win.tabs?.find((t) => t.active)?.title ?? '',
           projectId,
           project,
         });
@@ -108,13 +109,20 @@ chrome.runtime.onMessage.addListener((msg: Req, _sender, sendResponse) => {
         sendResponse({ ok: true, project });
       } else if (msg.type === 'suggestRebind') {
         const win = await chrome.windows.get(msg.windowId, { populate: true });
-        const title = (win as unknown as { title?: string }).title ?? '';
+        const windowUrls = windowTabUrls(win);
         const all = await storage.listProjects();
         // Skip projects already bound to a live window — first-wins binding
-        // semantics mean re-binding them would no-op anyway.
-        const candidates = all.filter((p) => bindings.windowIdFor(p.id) === undefined);
-        const suggestion = bestTitleMatch(title, candidates);
-        sendResponse({ ok: true, suggestion });
+        // semantics mean re-binding them would no-op anyway. Carry each
+        // candidate's latest-snapshot URLs (for matching) and the Project
+        // itself (to return in the suggestion).
+        const candidates = all
+          .filter((p) => bindings.windowIdFor(p.id) === undefined)
+          .map((p) => ({ id: p.id, urls: latestSnapshotUrls(p), project: p }));
+        const m = bestUrlMatch(windowUrls, candidates);
+        sendResponse({
+          ok: true,
+          suggestion: m ? { project: m.match.project, reason: 'url-match' } : null,
+        });
       }
     } catch (e) {
       sendResponse({ ok: false, error: (e as Error).message });

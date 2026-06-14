@@ -18,3 +18,4 @@ dist/
 # version numbers so the extension ID never changes.
 releases/tabtastic/
 
+.ai/.review-cache/

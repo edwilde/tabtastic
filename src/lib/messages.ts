@@ -60,10 +60,10 @@ export type FindProjectByNameResponse = { ok: true; project: Project | null };
 export type SuggestRebindRequest = { type: 'suggestRebind'; windowId: number };
 export type SuggestRebindResponse = {
   ok: true;
-  // Best single suggestion when we have high confidence (window title carries
-  // the project name via Chrome's "Name window"). The popup shows this above
+  // Best single suggestion when we have high confidence (the window's live tab
+  // URLs overlap the project's latest snapshot URLs). The popup shows this above
   // the form as a one-click rebind.
-  suggestion: { project: Project; reason: 'name-window' | 'title-contains' } | null;
+  suggestion: { project: Project; reason: 'url-match' } | null;
 };
 // === /T06 ===
 

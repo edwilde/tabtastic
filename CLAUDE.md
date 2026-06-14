@@ -44,13 +44,14 @@ Chrome MV3 extension. Save & restore project windows (tab groups, colours, names
 - **Bindings (windowId → projectId) live in `chrome.storage.session`**, which is
   **wiped on browser restart** (and restored windows get new IDs). So a window
   is "unlinked" after every restart until something re-binds it.
-- **Auto-binding** re-links a window to its project from the Chrome **window
-  name** (Window → Name Window…), which surfaces in `window.title` and survives
-  restart. `bestTitleMatch` (`src/lib/match.ts`) returns a strong `name-window`
-  match (title carries the project name as a prefix) or a looser
-  `title-contains`. Only `name-window` auto-binds; `title-contains` is a
-  popup-only suggestion — never silently mis-bind. There is **no Chrome API to
-  set a window's name**, so unnamed windows can't be auto-named.
+- **Auto-binding** re-links a window to its project by matching the window's
+  **live tab URLs** against each project's **latest snapshot** URLs (the `tabs`
+  permission is granted, so `tab.url`/`tab.pendingUrl` are readable).
+  `bestUrlMatch` (`src/lib/match.ts`) scores URL-set overlap (Jaccard) and is
+  threshold-gated (`URL_MATCH_THRESHOLD`, `URL_MATCH_MIN_SHARED`) so weak
+  overlap never mis-binds. The same match drives the popup's one-click rebind
+  suggestion. There is **no Chrome API to set a window's name**, so the OS-level
+  window name can't be auto-applied.
 
 ## Commands
 
