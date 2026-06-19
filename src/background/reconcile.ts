@@ -4,14 +4,18 @@
 // any unbound window whose live tab URLs strongly overlap a project's latest
 // snapshot URLs, with no popup interaction — covering the common "restart
 // unlinked everything" case.
+// T3 — the pass is skipped when the auto-identify setting is off (autoIdentify:false),
+// costing only one chrome.storage.local read instead of a full getAll + scoring pass.
 
-import { autoSave, bindings, ensureHydrated, storage } from './runtime';
+import { autoSave, bindings, ensureHydrated, settings, storage } from './runtime';
 import { updateIconsForWindow } from './icon-state';
 import { planReconcile, type ProjectRef, type WindowInfo } from '../lib/reconcile';
 import { latestSnapshotUrls } from '../lib/snapshot';
 import { windowTabUrls } from './window-urls';
 
 export async function reconcileBindings(): Promise<void> {
+  if (!(await settings.read()).autoIdentify) return;
+
   await ensureHydrated();
 
   let wins: chrome.windows.Window[];

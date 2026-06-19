@@ -5,11 +5,13 @@
 import { createBrowser } from '../lib/browser';
 import { createBindings } from '../lib/bindings';
 import { createStorage } from '../lib/storage';
+import { createSettings } from '../lib/settings';
 import { createAutoSave } from '../lib/autosave';
 import { createAlarmDebouncer } from '../lib/debouncer';
 
 export const browser = createBrowser();
 export const storage = createStorage(browser);
+export const settings = createSettings(browser);
 export const bindings = createBindings(browser);
 export const autoSave = createAutoSave(
   browser,

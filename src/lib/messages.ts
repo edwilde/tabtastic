@@ -81,5 +81,17 @@ export type ImportAllResponse =
   | { ok: false; error: string };
 // === /T13/T14 ===
 
+// === T3 — settings ===
+import type { SettingsState } from './settings';
+
+export type GetSettingsRequest = { type: 'getSettings' };
+export type GetSettingsResponse = { ok: true; settings: SettingsState };
+
+export type SetSettingsRequest = { type: 'setSettings'; patch: Partial<SettingsState> };
+export type SetSettingsResponse =
+  | { ok: true; settings: SettingsState }
+  | { ok: false; error: string };
+// === /T3 ===
+
 // Helper alias for re-export usage.
 export type AnySnapshot = Snapshot;

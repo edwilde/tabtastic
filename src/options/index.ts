@@ -1,9 +1,11 @@
 import type {
   ExportAllResponse,
+  GetSettingsResponse,
   ImportAllRequest,
   ImportAllResponse,
   ListProjectsResponse,
   RestoreSnapshotResponse,
+  SetSettingsResponse,
 } from '../lib/messages';
 import type { Project, Snapshot } from '../lib/types';
 
@@ -340,3 +342,17 @@ document.getElementById('importFile')!.addEventListener('change', (e) => {
 });
 
 void render();
+
+// Settings toggle — load current value then persist changes.
+const autoIdentifyCheckbox = document.getElementById('autoIdentify')! as HTMLInputElement;
+
+send<GetSettingsResponse>({ type: 'getSettings' }).then((r) => {
+  autoIdentifyCheckbox.checked = r.settings.autoIdentify;
+});
+
+autoIdentifyCheckbox.addEventListener('change', () => {
+  void send<SetSettingsResponse>({
+    type: 'setSettings',
+    patch: { autoIdentify: autoIdentifyCheckbox.checked },
+  });
+});
