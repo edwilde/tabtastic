@@ -166,4 +166,33 @@
 
 ## Review record
 
-(populated post-implementation by the `review-implementation` skill)
+**Reviewed:** 2026-06-19
+**Reviewer:** Claude (Opus subagent, fresh context)
+**Branch:** feat/T3-auto-identify-toggle
+**Commit:** 4e6e3be (branch point d49dca0; commits dd5f6d5, 6a1f132, 4e6e3be)
+
+### Verification Results
+- **Tests:** 89 passed, 0 failed (12 files; `tests/lib/settings.test.ts` adds 4).
+- **Typecheck:** clean (`tsc --noEmit`, exit 0).
+- **Build:** succeeds (`npm run build`); the settings handler is bundled into the worker.
+- **Lint:** no separate lint script exists in `package.json` — nothing to run (not a gap).
+
+### Triage Summary
+| # | Finding | Type | Decision |
+|---|---------|------|----------|
+| — | Tasks 1–6 + Task 7 docs half | Completed as planned | — |
+| 1 | `index.ts:347` cast uses `!` where sibling `as HTMLInputElement` casts (309, 337) don't | Deviation (cosmetic) | Skipped |
+
+### Technical Context & Learnings
+- **Single chokepoint gate.** `reconcileBindings()` (`src/background/reconcile.ts`) is the one funnel for all four auto-bind triggers (`windows.onCreated`, `onInstalled`, `onStartup`, and `maybeReconcile` via `tabs.onUpdated`). Gating there — `if (!(await settings.read()).autoIdentify) return;` as the **first** statement, before `chrome.windows.getAll({populate:true})` — disables auto-bind for every trigger at one site and costs only a single `chrome.storage.local` read when off. Do not gate the listeners individually.
+- **Settings bag pattern.** `src/lib/settings.ts` mirrors `storage.ts`: a factory over an injected `BrowserApi` shim (fakeable in tests), backed by `chrome.storage.local` key `settings` (separate from `projects`). `read()` does `{...DEFAULT_SETTINGS, ...stored}` so missing/partial state from older builds is forward-safe. No serialization queue (single-writer SW) and no patch-key whitelist — both deliberately omitted per plan.
+- **Options ↔ worker is message-only.** The options page runs in a separate context and never touches `chrome.storage` directly; it round-trips through `getSettings`/`setSettings` like every other action. Setting `.checked` programmatically does not fire `change`, so the init reflect doesn't trigger a spurious write.
+- **Single-key test limitation.** The "write merges without dropping other keys" test cannot prove cross-key preservation while `SettingsState` has one key; the implementation (`{...await read(), ...patch}`) is correct. Add a real preservation assertion when a 2nd setting lands.
+
+### Items Requiring Rework
+None.
+
+### Deferred/Skipped Items
+- **Finding 1 (skipped):** `src/options/index.ts:347` cast carries a `!` the sibling `as HTMLInputElement` casts at `:309`/`:337` lack. The file is already mixed on this; functionally inert. Left as-is.
+- **Task 7 live-Chrome manual proof (human-owned):** persistence across options reload; toggle-off suppresses auto-bind on restart (icon stays grey, `reconcileBindings` returns before `getAll`); toggle-on unchanged; manual rebind still works with toggle off. Cannot run headlessly. Build is already synced to `releases/tabtastic/`.
+- **Release 0.9.0:** out of scope per plan; no new permission needed (`storage` already granted).
