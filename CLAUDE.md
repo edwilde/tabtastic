@@ -52,6 +52,11 @@ Chrome MV3 extension. Save & restore project windows (tab groups, colours, names
   overlap never mis-binds. The same match drives the popup's one-click rebind
   suggestion. There is **no Chrome API to set a window's name**, so the OS-level
   window name can't be auto-applied.
+- **Auto-identify is user-toggleable** via the options page ("Auto-identify
+  windows on restart"). The setting (`autoIdentify`, default **on**) lives in
+  `chrome.storage.local` key `settings` (`src/lib/settings.ts`); when off,
+  `reconcileBindings` early-returns before any `chrome.windows.getAll` work, so
+  the auto-bind pass costs nothing. Manual rebind and save/restore are unaffected.
 
 ## Commands
 

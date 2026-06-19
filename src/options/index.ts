@@ -344,7 +344,7 @@ document.getElementById('importFile')!.addEventListener('change', (e) => {
 void render();
 
 // Settings toggle — load current value then persist changes.
-const autoIdentifyCheckbox = document.getElementById('autoIdentify') as HTMLInputElement;
+const autoIdentifyCheckbox = document.getElementById('autoIdentify')! as HTMLInputElement;
 
 send<GetSettingsResponse>({ type: 'getSettings' }).then((r) => {
   autoIdentifyCheckbox.checked = r.settings.autoIdentify;
