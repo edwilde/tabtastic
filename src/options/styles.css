@@ -445,6 +445,69 @@ dialog menu {
   gap: 8px;
 }
 
+/* --- Settings section (T3) --- */
+
+section.settings {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 32px 40px;
+  border-top: 1px solid var(--border);
+}
+
+section.settings h2 {
+  margin: 0 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.settings-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  max-width: 520px;
+  transition: border-color 120ms, background 120ms;
+}
+.settings-row:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.settings-row input[type='checkbox'] {
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.settings-label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-label-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg);
+  line-height: 1.4;
+}
+
+.settings-label-caption {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
 /* --- Animations (T20) --- */
 
 @keyframes slide-in {
