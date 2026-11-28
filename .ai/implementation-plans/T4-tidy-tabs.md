@@ -29,3 +29,14 @@ Keep the pure-core / thin-wiring split: all decisions in `src/lib/tidy.ts` (unit
 
 ## Task 6: release
 - Bump to 0.10.0 in package.json, package-lock.json (2 places), src/manifest.ts. Build, replace zip, sync `releases/tabtastic/`. README: document the new features (no screenshots exist).
+
+## Implementation review (2026-11-28)
+
+Built as planned, with these deltas from code review on PR #4:
+- Duplicate keys include the `#fragment`, so hash-routed pages of one app are not duplicates.
+- Duplicates skip every protected tab (draft-like and non-web too), not only pinned/audible/active.
+- The sweep skips out-of-scope windows entirely, duplicates included.
+- Options validate only enabled day counts and save the other tidying fields regardless; day inputs save on `change`.
+- The "as soon as they open" duplicate mode was not built (design decision).
+
+Not verified: popup and options rendering in a loaded extension, and the hourly sweep firing.
