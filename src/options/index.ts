@@ -346,9 +346,71 @@ void render();
 // Settings toggle — load current value then persist changes.
 const autoIdentifyCheckbox = document.getElementById('autoIdentify')! as HTMLInputElement;
 
+const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const sleepOn = byId<HTMLInputElement>('staleSleepEnabled');
+const sleepDays = byId<HTMLInputElement>('staleSleepDays');
+const closeOn = byId<HTMLInputElement>('staleCloseEnabled');
+const closeDays = byId<HTMLInputElement>('staleCloseDays');
+const scope = byId<HTMLSelectElement>('staleScope');
+const staleError = byId<HTMLElement>('staleError');
+const dupRadios = document.querySelectorAll<HTMLInputElement>('input[name="duplicateMode"]');
+
 send<GetSettingsResponse>({ type: 'getSettings' }).then((r) => {
-  autoIdentifyCheckbox.checked = r.settings.autoIdentify;
+  const s = r.settings;
+  autoIdentifyCheckbox.checked = s.autoIdentify;
+  sleepOn.checked = s.staleSleepEnabled;
+  sleepDays.value = String(s.staleSleepDays);
+  closeOn.checked = s.staleCloseEnabled;
+  closeDays.value = String(s.staleCloseDays);
+  scope.value = s.staleScope;
+  dupRadios.forEach((radio) => (radio.checked = radio.value === s.duplicateMode));
 });
+
+/**
+ * Check the stale settings are valid, show any error, and return whether to save
+ */
+function staleValid(): boolean {
+  const sleep = Number(sleepDays.value);
+  const close = Number(closeDays.value);
+  let error = '';
+  if (!Number.isInteger(sleep) || sleep < 1) error = 'Sleep needs a whole number of days, 1 or more.';
+  else if (!Number.isInteger(close) || close < 1) error = 'Close needs a whole number of days, 1 or more.';
+  else if (sleepOn.checked && closeOn.checked && close <= sleep) {
+    error = `Close needs to come after sleep: more than ${sleep} days.`;
+  }
+  staleError.textContent = error;
+  staleError.hidden = !error;
+  closeDays.setAttribute('aria-invalid', String(Boolean(error)));
+  return !error;
+}
+
+/**
+ * Save the tidying settings when they are valid
+ */
+function saveTidying(): void {
+  if (!staleValid()) return;
+  void send<SetSettingsResponse>({
+    type: 'setSettings',
+    patch: {
+      staleSleepEnabled: sleepOn.checked,
+      staleSleepDays: Number(sleepDays.value),
+      staleCloseEnabled: closeOn.checked,
+      staleCloseDays: Number(closeDays.value),
+      staleScope: scope.value === 'all' ? 'all' : 'projects',
+    },
+  });
+}
+
+for (const input of [sleepOn, closeOn, scope]) input.addEventListener('change', saveTidying);
+for (const input of [sleepDays, closeDays]) input.addEventListener('input', saveTidying);
+dupRadios.forEach((radio) =>
+  radio.addEventListener('change', () => {
+    void send<SetSettingsResponse>({
+      type: 'setSettings',
+      patch: { duplicateMode: radio.value === 'sweep' ? 'sweep' : 'tidy' },
+    });
+  }),
+);
 
 autoIdentifyCheckbox.addEventListener('change', () => {
   void send<SetSettingsResponse>({

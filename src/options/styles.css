@@ -530,3 +530,64 @@ tbody tr:nth-child(n+6) { animation-delay: 150ms; }
     transition: none !important;
   }
 }
+
+/* T4: tidying settings */
+section.settings h2.settings-sub {
+  margin-top: 28px;
+}
+.settings-stack {
+  display: grid;
+  gap: 8px;
+  max-width: 520px;
+}
+.settings-row--plain {
+  cursor: default;
+}
+.settings-row--plain:hover {
+  background: var(--surface);
+}
+.inline-num {
+  width: 56px;
+  margin: 0 4px;
+  padding: 2px 6px;
+  font: inherit;
+  text-align: right;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.inline-num[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+#staleScope {
+  margin-left: 4px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+.inline-num:focus-visible,
+#staleScope:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.settings-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--fg-soft);
+  cursor: pointer;
+  margin-top: 4px;
+}
+.settings-radio input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.settings-error {
+  font-size: 12px;
+  color: var(--danger);
+}
