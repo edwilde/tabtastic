@@ -4,9 +4,23 @@ const KEY = 'settings';
 
 export interface SettingsState {
   autoIdentify: boolean;
+  duplicateMode: 'tidy' | 'sweep';
+  staleSleepEnabled: boolean;
+  staleSleepDays: number;
+  staleCloseEnabled: boolean;
+  staleCloseDays: number;
+  staleScope: 'projects' | 'all';
 }
 
-export const DEFAULT_SETTINGS: SettingsState = { autoIdentify: true };
+export const DEFAULT_SETTINGS: SettingsState = {
+  autoIdentify: true,
+  duplicateMode: 'tidy',
+  staleSleepEnabled: false,
+  staleSleepDays: 3,
+  staleCloseEnabled: false,
+  staleCloseDays: 14,
+  staleScope: 'projects',
+};
 
 type SettingsDeps = Pick<BrowserApi, 'storageGet' | 'storageSet'>;
 

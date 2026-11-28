@@ -1,0 +1,170 @@
+import { describe, it, expect } from 'vitest';
+import { DAY_MS, duplicateIds, isProtected, staleIds, summarise, type TabLite } from '../../src/lib/tidy';
+
+const NOW = 1_800_000_000_000;
+
+/**
+ * Build a plain, unprotected tab with overrides
+ */
+function tab(id: number, over: Partial<TabLite> = {}): TabLite {
+  return {
+    id,
+    index: id,
+    url: `https://example.com/page-${id}`,
+    title: `Page ${id}`,
+    pinned: false,
+    audible: false,
+    active: false,
+    discarded: false,
+    groupId: -1,
+    lastAccessed: NOW,
+    ...over,
+  };
+}
+
+const ON = { staleSleepEnabled: true, staleSleepDays: 3, staleCloseEnabled: true, staleCloseDays: 14 };
+
+describe('isProtected', () => {
+  /**
+   * Check pinned, audible and active tabs are protected
+   */
+  it('protects pinned, audible and active tabs', () => {
+    expect(isProtected(tab(1, { pinned: true }))).toBe(true);
+    expect(isProtected(tab(1, { audible: true }))).toBe(true);
+    expect(isProtected(tab(1, { active: true }))).toBe(true);
+    expect(isProtected(tab(1))).toBe(false);
+  });
+
+  /**
+   * Check non-web URLs and draft-looking pages are protected
+   */
+  it('protects non-http URLs and draft or edit pages', () => {
+    expect(isProtected(tab(1, { url: 'chrome://settings' }))).toBe(true);
+    expect(isProtected(tab(1, { title: 'Unsaved draft' }))).toBe(true);
+    expect(isProtected(tab(1, { url: 'https://docs.example.com/d/abc/edit' }))).toBe(true);
+    expect(isProtected(tab(1, { title: 'Editorial calendar' }))).toBe(false);
+  });
+});
+
+describe('duplicateIds', () => {
+  /**
+   * Check the most recently used copy is kept and the others returned
+   */
+  it('keeps the most recently used copy', () => {
+    const tabs = [
+      tab(1, { url: 'https://a.test/x', lastAccessed: NOW - 5 }),
+      tab(2, { url: 'https://a.test/x/', lastAccessed: NOW }),
+      tab(3, { url: 'https://a.test/x', lastAccessed: NOW - 9 }),
+      tab(4, { url: 'https://a.test/y' }),
+    ];
+    expect(duplicateIds(tabs).sort()).toEqual([1, 3]);
+  });
+
+  /**
+   * Check a pinned copy beats a grouped one, and a grouped one beats a newer ungrouped one
+   */
+  it('prefers pinned, then grouped, over recency', () => {
+    const grouped = [
+      tab(1, { url: 'https://a.test/x', groupId: 7, lastAccessed: NOW - 100 }),
+      tab(2, { url: 'https://a.test/x', lastAccessed: NOW }),
+    ];
+    expect(duplicateIds(grouped)).toEqual([2]);
+    const pinned = [
+      tab(1, { url: 'https://a.test/x', groupId: 7, lastAccessed: NOW }),
+      tab(2, { url: 'https://a.test/x', pinned: true, lastAccessed: NOW - 100 }),
+    ];
+    expect(duplicateIds(pinned)).toEqual([1]);
+  });
+
+  /**
+   * Check the lowest index wins when everything else ties
+   */
+  it('keeps the leftmost copy on a tie', () => {
+    const tabs = [tab(5, { url: 'https://a.test/x', index: 2 }), tab(6, { url: 'https://a.test/x', index: 0 })];
+    expect(duplicateIds(tabs)).toEqual([5]);
+  });
+
+  /**
+   * Check an active or audible duplicate is never returned
+   */
+  it('never closes an active or audible duplicate', () => {
+    const tabs = [
+      tab(1, { url: 'https://a.test/x', lastAccessed: NOW }),
+      tab(2, { url: 'https://a.test/x', active: true, lastAccessed: NOW - 1 }),
+      tab(3, { url: 'https://a.test/x', audible: true, lastAccessed: NOW - 2 }),
+    ];
+    expect(duplicateIds(tabs)).toEqual([]);
+  });
+
+  /**
+   * Check new tab pages are not treated as duplicates of each other
+   */
+  it('ignores new tab pages', () => {
+    expect(duplicateIds([tab(1, { url: 'chrome://newtab/' }), tab(2, { url: 'chrome://newtab/' })])).toEqual([]);
+  });
+});
+
+describe('staleIds', () => {
+  /**
+   * Check tabs past each threshold land in sleep or close, and fresh ones in neither
+   */
+  it('splits tabs by days since last use', () => {
+    const tabs = [
+      tab(1, { lastAccessed: NOW - 2 * DAY_MS }),
+      tab(2, { lastAccessed: NOW - 3 * DAY_MS }),
+      tab(3, { lastAccessed: NOW - 14 * DAY_MS }),
+      tab(4, { lastAccessed: undefined }),
+    ];
+    expect(staleIds(tabs, NOW, ON)).toEqual({ sleep: [2], close: [3] });
+  });
+
+  /**
+   * Check a disabled step returns nothing for that step
+   */
+  it('respects each enabled flag', () => {
+    const tabs = [tab(1, { lastAccessed: NOW - 20 * DAY_MS }), tab(2, { lastAccessed: NOW - 5 * DAY_MS })];
+    expect(staleIds(tabs, NOW, { ...ON, staleCloseEnabled: false })).toEqual({ sleep: [1, 2], close: [] });
+    expect(staleIds(tabs, NOW, { ...ON, staleSleepEnabled: false })).toEqual({ sleep: [], close: [1] });
+  });
+
+  /**
+   * Check already-sleeping tabs are not slept again and protected tabs are skipped
+   */
+  it('skips discarded tabs for sleep and protected tabs entirely', () => {
+    const tabs = [
+      tab(1, { lastAccessed: NOW - 5 * DAY_MS, discarded: true }),
+      tab(2, { lastAccessed: NOW - 30 * DAY_MS, pinned: true }),
+      tab(3, { lastAccessed: NOW - 30 * DAY_MS, discarded: true }),
+    ];
+    expect(staleIds(tabs, NOW, ON)).toEqual({ sleep: [], close: [3] });
+  });
+});
+
+describe('summarise', () => {
+  /**
+   * Check categories follow duplicate, close, asleep, active precedence and closeIds matches
+   */
+  it('categorises tabs and lists what Tidy closes', () => {
+    const tabs = [
+      tab(1, { url: 'https://a.test/x', lastAccessed: NOW }),
+      tab(2, { url: 'https://a.test/x', lastAccessed: NOW - 30 * DAY_MS }),
+      tab(3, { lastAccessed: NOW - 30 * DAY_MS, discarded: true }),
+      tab(4, { discarded: true }),
+      tab(5),
+    ];
+    const got = summarise(tabs, NOW, ON, true);
+    expect(got.categories.map((c) => c.category)).toEqual(['active', 'duplicate', 'close', 'asleep', 'active']);
+    expect(got.counts).toEqual({ active: 2, asleep: 1, close: 1, duplicate: 1 });
+    expect(got.closeIds).toEqual([2, 3]);
+  });
+
+  /**
+   * Check stale closing is not counted for a window outside the scope
+   */
+  it('counts no stale closes out of scope', () => {
+    const tabs = [tab(1, { lastAccessed: NOW - 30 * DAY_MS })];
+    const got = summarise(tabs, NOW, ON, false);
+    expect(got.counts.close).toBe(0);
+    expect(got.closeIds).toEqual([]);
+  });
+});
