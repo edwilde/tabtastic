@@ -1,3 +1,4 @@
+import type { TidySummary } from './tidy';
 // Typed message contract between popup/options and the service worker.
 // Append-only — each ticket adds its message types under a fence.
 
@@ -92,6 +93,23 @@ export type SetSettingsResponse =
   | { ok: true; settings: SettingsState }
   | { ok: false; error: string };
 // === /T3 ===
+
+// === T4: tidy tabs ===
+export type ReopenTab = { url: string; index: number };
+
+export type GetTidySummaryRequest = { type: 'getTidySummary'; windowId: number };
+export type GetTidySummaryResponse =
+  | { ok: true; summary: TidySummary }
+  | { ok: false; error: string };
+
+export type TidyWindowRequest = { type: 'tidyWindow'; windowId: number };
+export type TidyWindowResponse =
+  | { ok: true; closed: ReopenTab[] }
+  | { ok: false; error: string };
+
+export type ReopenTabsRequest = { type: 'reopenTabs'; windowId: number; tabs: ReopenTab[] };
+export type ReopenTabsResponse = { ok: true } | { ok: false; error: string };
+// === /T4 ===
 
 // Helper alias for re-export usage.
 export type AnySnapshot = Snapshot;
