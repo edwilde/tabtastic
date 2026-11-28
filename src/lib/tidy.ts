@@ -56,13 +56,22 @@ function keeperOrder(a: TabLite, b: TabLite): number {
 }
 
 /**
+ * The URL's #fragment, so hash-routed pages of one app stay distinct
+ */
+function fragmentOf(url: string): string {
+  const at = url.indexOf('#');
+  return at === -1 ? '' : url.slice(at);
+}
+
+/**
  * Ids of tabs that duplicate another tab's page in the same window and can be closed
  */
 export function duplicateIds(tabs: TabLite[]): number[] {
   const groups = new Map<string, TabLite[]>();
   for (const tab of tabs) {
-    const key = normalizeUrl(tab.url);
-    if (!key) continue;
+    const base = normalizeUrl(tab.url);
+    if (!base) continue;
+    const key = base + fragmentOf(tab.url);
     const list = groups.get(key) ?? [];
     list.push(tab);
     groups.set(key, list);
@@ -72,7 +81,7 @@ export function duplicateIds(tabs: TabLite[]): number[] {
     if (list.length < 2) continue;
     const [, ...rest] = [...list].sort(keeperOrder);
     for (const tab of rest) {
-      if (tab.pinned || tab.audible || tab.active) continue;
+      if (isProtected(tab)) continue;
       out.push(tab.id);
     }
   }

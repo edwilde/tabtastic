@@ -8,6 +8,7 @@ import type {
   SetSettingsResponse,
 } from '../lib/messages';
 import type { Project, Snapshot } from '../lib/types';
+import type { SettingsState } from '../lib/settings';
 
 function send<T>(msg: unknown): Promise<T> {
   return new Promise((resolve) => chrome.runtime.sendMessage(msg, resolve as (v: T) => void));
@@ -346,7 +347,12 @@ void render();
 // Settings toggle — load current value then persist changes.
 const autoIdentifyCheckbox = document.getElementById('autoIdentify')! as HTMLInputElement;
 
-const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+/**
+ * Look up an element by id with its expected type
+ */
+function byId<T extends HTMLElement>(id: string): T {
+  return document.getElementById(id) as T;
+}
 const sleepOn = byId<HTMLInputElement>('staleSleepEnabled');
 const sleepDays = byId<HTMLInputElement>('staleSleepDays');
 const closeOn = byId<HTMLInputElement>('staleCloseEnabled');
@@ -367,42 +373,42 @@ send<GetSettingsResponse>({ type: 'getSettings' }).then((r) => {
 });
 
 /**
- * Check the stale settings are valid, show any error, and return whether to save
+ * Read a day count from an input, or null when it is not a whole number of at least 1
  */
-function staleValid(): boolean {
-  const sleep = Number(sleepDays.value);
-  const close = Number(closeDays.value);
+function dayCount(input: HTMLInputElement): number | null {
+  const n = Number(input.value);
+  return input.value !== '' && Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+/**
+ * Save the tidying settings, leaving out any day count that is invalid
+ */
+function saveTidying(): void {
+  const sleep = dayCount(sleepDays);
+  const close = dayCount(closeDays);
   let error = '';
-  if (!Number.isInteger(sleep) || sleep < 1) error = 'Sleep needs a whole number of days, 1 or more.';
-  else if (!Number.isInteger(close) || close < 1) error = 'Close needs a whole number of days, 1 or more.';
-  else if (sleepOn.checked && closeOn.checked && close <= sleep) {
+  if (sleepOn.checked && sleep === null) error = 'Sleep needs a whole number of days, 1 or more.';
+  else if (closeOn.checked && close === null) error = 'Close needs a whole number of days, 1 or more.';
+  else if (sleepOn.checked && closeOn.checked && close !== null && sleep !== null && close <= sleep) {
     error = `Close needs to come after sleep: more than ${sleep} days.`;
   }
   staleError.textContent = error;
   staleError.hidden = !error;
   closeDays.setAttribute('aria-invalid', String(Boolean(error)));
-  return !error;
-}
-
-/**
- * Save the tidying settings when they are valid
- */
-function saveTidying(): void {
-  if (!staleValid()) return;
-  void send<SetSettingsResponse>({
-    type: 'setSettings',
-    patch: {
-      staleSleepEnabled: sleepOn.checked,
-      staleSleepDays: Number(sleepDays.value),
-      staleCloseEnabled: closeOn.checked,
-      staleCloseDays: Number(closeDays.value),
-      staleScope: scope.value === 'all' ? 'all' : 'projects',
-    },
-  });
+  const patch: Partial<SettingsState> = {
+    staleScope: scope.value === 'all' ? 'all' : 'projects',
+  };
+  if (!error) {
+    patch.staleSleepEnabled = sleepOn.checked;
+    patch.staleCloseEnabled = closeOn.checked;
+    if (sleep !== null) patch.staleSleepDays = sleep;
+    if (close !== null) patch.staleCloseDays = close;
+  }
+  void send<SetSettingsResponse>({ type: 'setSettings', patch });
 }
 
 for (const input of [sleepOn, closeOn, scope]) input.addEventListener('change', saveTidying);
-for (const input of [sleepDays, closeDays]) input.addEventListener('input', saveTidying);
+for (const input of [sleepDays, closeDays]) input.addEventListener('change', saveTidying);
 dupRadios.forEach((radio) =>
   radio.addEventListener('change', () => {
     void send<SetSettingsResponse>({

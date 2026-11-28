@@ -79,14 +79,13 @@ export async function sweep(): Promise<void> {
   const now = Date.now();
   for (const w of windows) {
     if (w.id === undefined || w.incognito) continue;
+    if (!(await inScope(w.id, s))) continue;
     const tabs = await tabsFor(w.id);
     const toClose = new Set<number>(sweepDuplicates ? duplicateIds(tabs) : []);
-    if (await inScope(w.id, s)) {
-      const stale = staleIds(tabs, now, s);
-      stale.close.forEach((id) => toClose.add(id));
-      for (const id of stale.sleep) {
-        if (!toClose.has(id)) await chrome.tabs.discard(id).catch(() => undefined);
-      }
+    const stale = staleIds(tabs, now, s);
+    stale.close.forEach((id) => toClose.add(id));
+    for (const id of stale.sleep) {
+      if (!toClose.has(id)) await chrome.tabs.discard(id).catch(() => undefined);
     }
     if (toClose.size) await chrome.tabs.remove([...toClose]).catch(() => undefined);
   }

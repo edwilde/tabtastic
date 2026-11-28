@@ -97,6 +97,34 @@ describe('duplicateIds', () => {
   });
 
   /**
+   * Check draft-looking and non-web duplicates are never returned
+   */
+  it('never closes a draft-looking or non-web duplicate', () => {
+    const draft = [
+      tab(1, { url: 'https://a.test/x?compose=new', lastAccessed: NOW }),
+      tab(2, { url: 'https://a.test/x?compose=new', lastAccessed: NOW - 1 }),
+    ];
+    expect(duplicateIds(draft)).toEqual([]);
+    const internal = [
+      tab(3, { url: 'chrome://settings/', lastAccessed: NOW }),
+      tab(4, { url: 'chrome://settings/', lastAccessed: NOW - 1 }),
+    ];
+    expect(duplicateIds(internal)).toEqual([]);
+  });
+
+  /**
+   * Check pages that differ only by #fragment are not duplicates, while exact copies are
+   */
+  it('treats different #fragments as different pages', () => {
+    const tabs = [
+      tab(1, { url: 'https://app.test/#/inbox' }),
+      tab(2, { url: 'https://app.test/#/settings' }),
+      tab(3, { url: 'https://app.test/#/inbox', index: 9 }),
+    ];
+    expect(duplicateIds(tabs)).toEqual([3]);
+  });
+
+  /**
    * Check new tab pages are not treated as duplicates of each other
    */
   it('ignores new tab pages', () => {
