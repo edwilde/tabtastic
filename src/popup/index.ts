@@ -5,7 +5,12 @@ import type {
   SaveAsProjectResponse,
   FindProjectByNameResponse,
   SuggestRebindResponse,
+  GetTidySummaryResponse,
+  ReopenTab,
+  ReopenTabsResponse,
+  TidyWindowResponse,
 } from '../lib/messages';
+import type { TidyCategory } from '../lib/tidy';
 import type { Project, Snapshot, RestoreFailure } from '../lib/types';
 
 function send<T>(msg: unknown): Promise<T> {
@@ -49,7 +54,7 @@ async function render(): Promise<void> {
   if (!ctx.projectId || !ctx.project) {
     renderUnboundView(ctx.windowId);
   } else {
-    renderProjectView(ctx.project, ctx.windowTitle ?? '');
+    renderProjectView(ctx.project, ctx.windowTitle ?? '', ctx.windowId);
   }
 }
 
@@ -58,6 +63,7 @@ async function renderUnboundView(windowId: number | undefined): Promise<void> {
   r.replaceChildren();
   r.append(el('h1', {}, ['Tabtastic!']));
   r.append(el('div', { class: 'window-meta' }, ['No project bound to this window']));
+  r.append(tidyBlock(windowId));
 
   // Fetch existing projects + a URL-based suggestion in parallel so the
   // dropdown and the auto-suggest banner can render in one pass.
@@ -195,7 +201,7 @@ function openOptionsViaTabs(): void {
   void chrome.tabs.create({ url });
 }
 
-function renderProjectView(project: Project, windowTitle: string): void {
+function renderProjectView(project: Project, windowTitle: string, windowId: number | undefined): void {
   const r = root();
   r.replaceChildren();
 
@@ -222,6 +228,7 @@ function renderProjectView(project: Project, windowTitle: string): void {
   if (lastSave) {
     r.append(el('div', { class: 'window-meta' }, [`Last save: ${fmtAge(lastSave)}`]));
   }
+  r.append(tidyBlock(windowId));
 
   const saveBtn = el('button', { class: 'primary' }, ['+ Save Named Snapshot']);
   r.append(saveBtn);
@@ -380,3 +387,82 @@ function alertError(msg: string): void {
 }
 
 void render();
+
+// T4: window gauge. One tick per tab (proportional blocks for big windows),
+// a legend, and a Tidy link that closes duplicates and due-to-close tabs.
+const GAUGE_TICK_LIMIT = 60;
+const LEGEND: [TidyCategory, string][] = [
+  ['active', 'active'],
+  ['asleep', 'asleep'],
+  ['close', 'due to close'],
+  ['duplicate', 'duplicate'],
+];
+
+/**
+ * Create the gauge container and fill it once the window summary arrives
+ */
+function tidyBlock(windowId: number | undefined): HTMLElement {
+  const block = el('div', { class: 'tidy', hidden: true } as unknown as HTMLDivElement);
+  if (windowId !== undefined) void fillTidy(block, windowId);
+  return block;
+}
+
+/**
+ * Render the gauge, legend and Tidy action for a window into the block
+ */
+async function fillTidy(
+  block: HTMLElement,
+  windowId: number,
+  closed: ReopenTab[] = [],
+  focus = false,
+): Promise<void> {
+  const resp = await send<GetTidySummaryResponse>({ type: 'getTidySummary', windowId });
+  if (!resp?.ok || resp.summary.categories.length === 0) {
+    block.hidden = true;
+    return;
+  }
+  const { categories, counts, closeIds } = resp.summary;
+  const gauge = el('div', { class: 'gauge' });
+  gauge.setAttribute('aria-hidden', 'true');
+  if (categories.length <= GAUGE_TICK_LIMIT) {
+    for (const c of categories) gauge.append(el('i', { class: `g-${c.category}` }));
+  } else {
+    for (const [cat] of LEGEND) {
+      if (counts[cat]) {
+        const seg = el('i', { class: `g-${cat}` });
+        seg.style.flexGrow = String(counts[cat]);
+        gauge.append(seg);
+      }
+    }
+  }
+  const legend = el('div', { class: 'legend' });
+  for (const [cat, label] of LEGEND) {
+    if (cat === 'active' || counts[cat]) {
+      const word = cat === 'duplicate' && counts[cat] !== 1 ? 'duplicates' : label;
+      legend.append(el('span', { class: `g-${cat}` }, [`${counts[cat]} ${word}`]));
+    }
+  }
+  const status = el('div', { class: 'tidy-status' });
+  if (closed.length) {
+    status.append(`Closed ${closed.length} tab${closed.length === 1 ? '' : 's'}. `);
+    const undo = el('button', { class: 'link', type: 'button' }, ['Undo']);
+    undo.addEventListener('click', async () => {
+      await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId, tabs: closed });
+      await fillTidy(block, windowId, [], true);
+    });
+    status.append(undo);
+  } else if (closeIds.length) {
+    const go = el('button', { class: 'link', type: 'button' }, [
+      `Close ${closeIds.length} tab${closeIds.length === 1 ? '' : 's'}`,
+    ]);
+    go.addEventListener('click', async () => {
+      const r = await send<TidyWindowResponse>({ type: 'tidyWindow', windowId });
+      if (r.ok) await fillTidy(block, windowId, r.closed, true);
+      else alertError(r.error);
+    });
+    status.append(go);
+  }
+  block.replaceChildren(gauge, legend, ...(status.childNodes.length ? [status] : []));
+  block.hidden = false;
+  if (focus) block.querySelector<HTMLButtonElement>('.tidy-status button')?.focus({ preventScroll: true });
+}
