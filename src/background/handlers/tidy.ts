@@ -1,8 +1,13 @@
-import { reopenTabs, tidyWindow, windowSummary } from '../tidy';
-import type { GetTidySummaryRequest, ReopenTabsRequest, TidyWindowRequest } from '../../lib/messages';
+import { closeTabsIn, reopenTabs, tidyWindow, windowSummary } from '../tidy';
+import type {
+  CloseTabsRequest,
+  GetTidySummaryRequest,
+  ReopenTabsRequest,
+  TidyWindowRequest,
+} from '../../lib/messages';
 
-type Req = GetTidySummaryRequest | TidyWindowRequest | ReopenTabsRequest;
-const TYPES = new Set(['getTidySummary', 'tidyWindow', 'reopenTabs']);
+type Req = GetTidySummaryRequest | TidyWindowRequest | CloseTabsRequest | ReopenTabsRequest;
+const TYPES = new Set(['getTidySummary', 'tidyWindow', 'closeTabs', 'reopenTabs']);
 
 chrome.runtime.onMessage.addListener((msg: Req, _sender, sendResponse) => {
   if (!TYPES.has(msg?.type)) return undefined;
@@ -12,6 +17,8 @@ chrome.runtime.onMessage.addListener((msg: Req, _sender, sendResponse) => {
         sendResponse({ ok: true, summary: await windowSummary(msg.windowId) });
       } else if (msg.type === 'tidyWindow') {
         sendResponse({ ok: true, closed: await tidyWindow(msg.windowId) });
+      } else if (msg.type === 'closeTabs') {
+        sendResponse({ ok: true, closed: await closeTabsIn(msg.windowId, msg.tabIds) });
       } else {
         await reopenTabs(msg.windowId, msg.tabs);
         sendResponse({ ok: true });

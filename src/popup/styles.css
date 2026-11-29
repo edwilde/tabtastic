@@ -431,6 +431,7 @@ button.primary.celebrate {
 /* T4: window gauge. Separated from the controls below by space and a
    full-width hairline, with no heading. */
 .tidy {
+  position: relative;
   margin: 10px -16px 0;
   padding: 0 16px 28px;
   border-bottom: 1px solid var(--border);
@@ -447,7 +448,7 @@ button.primary.celebrate {
   height: 14px;
   margin-bottom: 8px;
 }
-.gauge i {
+.gauge > * {
   flex: 1 1 0;
   min-width: 2px;
   border-radius: 2px;
@@ -456,9 +457,9 @@ button.primary.celebrate {
 .g-asleep { --swatch: var(--muted); }
 .g-close { --swatch: #d97706; }
 .g-duplicate { --swatch: var(--danger); }
-.gauge i { background: var(--swatch); }
-.gauge i.g-asleep { opacity: 0.6; }
-.gauge i.g-duplicate {
+.gauge > * { background: var(--swatch); }
+.gauge > .g-asleep { opacity: 0.6; }
+.gauge > .g-duplicate {
   background: repeating-linear-gradient(135deg, var(--swatch) 0 2px, transparent 2px 4px);
   box-shadow: inset 0 0 0 1px var(--swatch);
 }
@@ -511,4 +512,157 @@ button.link:focus-visible {
 }
 @media (prefers-color-scheme: dark) {
   .g-close { --swatch: #fbbf24; }
+}
+
+/* --- Duplicate popover: bracket joining the copies, popover below --- */
+.gauge > button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  transition: opacity 140ms, transform 140ms;
+}
+.gauge > button::after {
+  content: '';
+  position: absolute;
+  inset: -7px -1px;
+}
+.gauge > button:hover { transform: scaleY(1.2); }
+.gauge > button:active { transform: none; }
+.gauge > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.gauge.focusing > :not(.hl) { opacity: 0.22; }
+.gauge > .hl {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+  z-index: 1;
+}
+.gauge > .hl.dying {
+  opacity: 0.25;
+  outline-style: dashed;
+}
+.tidy.dup-open .legend,
+.tidy.dup-open .tidy-status { visibility: hidden; }
+.dup-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+.dup-layer svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.dup-layer path {
+  fill: none;
+  stroke: var(--swatch);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.dup-layer path.dup-bar { stroke: var(--fg-soft); }
+.dup-layer path.dying {
+  stroke-dasharray: 2 3;
+  opacity: 0.55;
+}
+.dup-pop {
+  position: absolute;
+  pointer-events: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.28);
+  padding: 10px 12px 12px;
+}
+.dup-arrow {
+  position: absolute;
+  top: -6px;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  background: var(--surface);
+  border-left: 1px solid var(--border-strong);
+  border-top: 1px solid var(--border-strong);
+  transform: translateX(calc(var(--ax) - 5px)) rotate(45deg);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dup-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--fg);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dup-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 10px;
+}
+.dup-copy {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+}
+.dup-age {
+  padding-left: 2px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+button.dup-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 8px;
+  font-size: 12px;
+  color: var(--fg);
+}
+button.dup-close.g-duplicate {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--border-strong));
+  font-weight: 600;
+}
+button.dup-close:hover,
+.dup-copy.dying button.dup-close {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--accent-fg);
+}
+button.dup-close:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.dup-sw {
+  width: 5px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--swatch);
+}
+.g-duplicate > .dup-sw {
+  background: repeating-linear-gradient(135deg, var(--swatch) 0 2px, transparent 2px 4px);
+  box-shadow: inset 0 0 0 1px var(--swatch);
+}
+button.dup-close:hover .dup-sw,
+.dup-copy.dying .dup-sw {
+  background: var(--accent-fg);
+  box-shadow: none;
+}
+@media (prefers-color-scheme: dark) {
+  .dup-pop { box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.7); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dup-pop { animation: dup-in 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dup-arrow { transition: none; }
+  .gauge > button { transition: none; }
+}
+@keyframes dup-in {
+  from { opacity: 0; transform: translateY(-3px); }
 }

@@ -108,6 +108,9 @@ export type TidyWindowResponse =
   | { ok: true; closed: ReopenTab[] }
   | { ok: false; error: string };
 
+export type CloseTabsRequest = { type: 'closeTabs'; windowId: number; tabIds: number[] };
+export type CloseTabsResponse = TidyWindowResponse;
+
 export type ReopenTabsRequest = { type: 'reopenTabs'; windowId: number; tabs: ReopenTab[] };
 export type ReopenTabsResponse = { ok: true } | { ok: false; error: string };
 // === /T4 ===

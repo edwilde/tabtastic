@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DAY_MS, duplicateIds, isProtected, staleIds, summarise, type TabLite } from '../../src/lib/tidy';
+import { DAY_MS, duplicateGroups, duplicateIds, isProtected, staleIds, summarise, type TabLite } from '../../src/lib/tidy';
 
 const NOW = 1_800_000_000_000;
 
@@ -132,6 +132,46 @@ describe('duplicateIds', () => {
   });
 });
 
+describe('duplicateGroups', () => {
+  /**
+   * Check each group lists every copy of the page in tab order, keeper included
+   */
+  it('lists all copies of a duplicated page in tab order', () => {
+    const tabs = [
+      tab(1, { url: 'https://a.test/x', index: 4, lastAccessed: NOW }),
+      tab(2, { url: 'https://a.test/y', index: 1 }),
+      tab(3, { url: 'https://a.test/x', index: 0, lastAccessed: NOW - 9 }),
+      tab(4, { url: 'https://a.test/x/', index: 2, lastAccessed: NOW - 5 }),
+    ];
+    expect(duplicateGroups(tabs)).toEqual([[3, 4, 1]]);
+  });
+
+  /**
+   * Check a page whose only other copy is protected forms no group
+   */
+  it('skips pages with nothing Tidy could close', () => {
+    const tabs = [
+      tab(1, { url: 'https://a.test/x', lastAccessed: NOW }),
+      tab(2, { url: 'https://a.test/x', active: true, lastAccessed: NOW - 1 }),
+      tab(3, { url: 'https://a.test/z' }),
+    ];
+    expect(duplicateGroups(tabs)).toEqual([]);
+  });
+
+  /**
+   * Check separate duplicated pages form separate groups
+   */
+  it('keeps each page in its own group', () => {
+    const tabs = [
+      tab(1, { url: 'https://a.test/x' }),
+      tab(2, { url: 'https://a.test/y' }),
+      tab(3, { url: 'https://a.test/x' }),
+      tab(4, { url: 'https://a.test/y' }),
+    ];
+    expect(duplicateGroups(tabs)).toEqual([[1, 3], [2, 4]]);
+  });
+});
+
 describe('staleIds', () => {
   /**
    * Check tabs past each threshold land in sleep or close, and fresh ones in neither
@@ -184,6 +224,15 @@ describe('summarise', () => {
     expect(got.categories.map((c) => c.category)).toEqual(['active', 'duplicate', 'close', 'asleep', 'active']);
     expect(got.counts).toEqual({ active: 2, asleep: 1, close: 1, duplicate: 1 });
     expect(got.closeIds).toEqual([2, 3]);
+    expect(got.groups).toEqual([[1, 2]]);
+  });
+
+  /**
+   * Check each tab carries the title and last-used time the popover shows
+   */
+  it('carries title and last use for each tab', () => {
+    const got = summarise([tab(7, { title: 'Seven', lastAccessed: NOW - 5 })], NOW, ON, true);
+    expect(got.categories).toEqual([{ id: 7, category: 'active', title: 'Seven', lastAccessed: NOW - 5 }]);
   });
 
   /**

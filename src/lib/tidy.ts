@@ -20,9 +20,11 @@ export interface TabLite {
 export type TidyCategory = 'active' | 'asleep' | 'close' | 'duplicate';
 
 export interface TidySummary {
-  categories: { id: number; category: TidyCategory }[];
+  categories: { id: number; category: TidyCategory; title: string; lastAccessed?: number }[];
   counts: Record<TidyCategory, number>;
   closeIds: number[];
+  /** Ids of every copy of each duplicated page, in tab order */
+  groups: number[][];
 }
 
 type StaleSettings = Pick<
@@ -64,9 +66,9 @@ function fragmentOf(url: string): string {
 }
 
 /**
- * Ids of tabs that duplicate another tab's page in the same window and can be closed
+ * Group tabs by the page they show, skipping tabs with no comparable URL
  */
-export function duplicateIds(tabs: TabLite[]): number[] {
+function byPage(tabs: TabLite[]): TabLite[][] {
   const groups = new Map<string, TabLite[]>();
   for (const tab of tabs) {
     const base = normalizeUrl(tab.url);
@@ -76,8 +78,15 @@ export function duplicateIds(tabs: TabLite[]): number[] {
     list.push(tab);
     groups.set(key, list);
   }
+  return [...groups.values()];
+}
+
+/**
+ * Ids of tabs that duplicate another tab's page in the same window and can be closed
+ */
+export function duplicateIds(tabs: TabLite[]): number[] {
   const out: number[] = [];
-  for (const list of groups.values()) {
+  for (const list of byPage(tabs)) {
     if (list.length < 2) continue;
     const [, ...rest] = [...list].sort(keeperOrder);
     for (const tab of rest) {
@@ -86,6 +95,16 @@ export function duplicateIds(tabs: TabLite[]): number[] {
     }
   }
   return out;
+}
+
+/**
+ * Every copy of each page that has a closable duplicate, as id lists in tab order
+ */
+export function duplicateGroups(tabs: TabLite[]): number[][] {
+  const dups = new Set(duplicateIds(tabs));
+  return byPage(tabs)
+    .filter((list) => list.some((t) => dups.has(t.id)))
+    .map((list) => [...list].sort((a, b) => a.index - b.index).map((t) => t.id));
 }
 
 /**
@@ -127,10 +146,10 @@ export function summarise(
     else if (closing.has(tab.id)) category = 'close';
     else if (tab.discarded) category = 'asleep';
     counts[category]++;
-    return { id: tab.id, category };
+    return { id: tab.id, category, title: tab.title, lastAccessed: tab.lastAccessed };
   });
   const closeIds = categories
     .filter((c) => c.category === 'duplicate' || c.category === 'close')
     .map((c) => c.id);
-  return { categories, counts, closeIds };
+  return { categories, counts, closeIds, groups: duplicateGroups(tabs) };
 }

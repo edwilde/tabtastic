@@ -47,16 +47,23 @@ export async function windowSummary(windowId: number): Promise<TidySummary> {
 }
 
 /**
+ * Close the given tabs if they are in the window, returning what was closed
+ */
+export async function closeTabsIn(windowId: number, tabIds: number[], tabs?: TabLite[]): Promise<ReopenTab[]> {
+  const ids = new Set(tabIds);
+  const gone = (tabs ?? (await tabsFor(windowId))).filter((t) => ids.has(t.id));
+  if (gone.length) await chrome.tabs.remove(gone.map((t) => t.id));
+  return gone.map((t) => ({ url: t.url, index: t.index }));
+}
+
+/**
  * Close the window's duplicates and due-to-close tabs, returning what was closed
  */
 export async function tidyWindow(windowId: number): Promise<ReopenTab[]> {
   const tabs = await tabsFor(windowId);
   const s = await settings.read();
   const { closeIds } = summarise(tabs, Date.now(), s, await inScope(windowId, s));
-  const ids = new Set(closeIds);
-  const closed = tabs.filter((t) => ids.has(t.id)).map((t) => ({ url: t.url, index: t.index }));
-  if (closeIds.length) await chrome.tabs.remove(closeIds);
-  return closed;
+  return closeTabsIn(windowId, closeIds, tabs);
 }
 
 /**

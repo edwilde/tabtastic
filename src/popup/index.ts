@@ -5,12 +5,14 @@ import type {
   SaveAsProjectResponse,
   FindProjectByNameResponse,
   SuggestRebindResponse,
+  CloseTabsResponse,
   GetTidySummaryResponse,
   ReopenTab,
   ReopenTabsResponse,
   TidyWindowResponse,
 } from '../lib/messages';
 import type { TidyCategory } from '../lib/tidy';
+import { attachDupPopover, detachDupPopover } from './dupPopover';
 import type { Project, Snapshot, RestoreFailure } from '../lib/types';
 
 function send<T>(msg: unknown): Promise<T> {
@@ -421,11 +423,27 @@ async function fillTidy(
     block.hidden = true;
     return;
   }
-  const { categories, counts, closeIds } = resp.summary;
+  const { categories, counts, closeIds, groups } = resp.summary;
   const gauge = el('div', { class: 'gauge' });
-  gauge.setAttribute('aria-hidden', 'true');
-  if (categories.length <= GAUGE_TICK_LIMIT) {
-    for (const c of categories) gauge.append(el('i', { class: `g-${c.category}` }));
+  const ticks = categories.length <= GAUGE_TICK_LIMIT;
+  const inGroup = new Set(groups.flat());
+  if (ticks && groups.length) {
+    gauge.setAttribute('role', 'group');
+    gauge.setAttribute('aria-label', 'Tabs in this window');
+  } else {
+    gauge.setAttribute('aria-hidden', 'true');
+  }
+  if (ticks) {
+    categories.forEach((c, i) => {
+      const dup = c.category === 'duplicate' && inGroup.has(c.id);
+      const t = dup
+        ? el('button', { type: 'button', class: `g-${c.category}` })
+        : el('i', { class: `g-${c.category}` });
+      t.dataset.id = String(c.id);
+      if (dup) t.setAttribute('aria-label', `Duplicate, tab ${i + 1}: ${c.title}`);
+      else t.setAttribute('aria-hidden', 'true');
+      gauge.append(t);
+    });
   } else {
     for (const [cat] of LEGEND) {
       if (counts[cat]) {
@@ -462,7 +480,22 @@ async function fillTidy(
     });
     status.append(go);
   }
+  detachDupPopover(block);
   block.replaceChildren(gauge, legend, ...(status.childNodes.length ? [status] : []));
   block.hidden = false;
+  if (ticks && groups.length) {
+    attachDupPopover({
+      block,
+      gauge,
+      groups,
+      copies: new Map(categories.map((c, i) => [c.id, { ...c, pos: i + 1 }])),
+      age: fmtAge,
+      onClose: async (tabIds) => {
+        const r = await send<CloseTabsResponse>({ type: 'closeTabs', windowId, tabIds });
+        if (r.ok) await fillTidy(block, windowId, r.closed, true);
+        else alertError(r.error);
+      },
+    });
+  }
   if (focus) block.querySelector<HTMLButtonElement>('.tidy-status button')?.focus({ preventScroll: true });
 }

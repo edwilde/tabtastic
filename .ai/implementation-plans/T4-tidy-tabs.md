@@ -40,3 +40,12 @@ Built as planned, with these deltas from code review on PR #4:
 - The "as soon as they open" duplicate mode was not built (design decision).
 
 Not verified: popup and options rendering in a loaded extension, and the hourly sweep firing.
+
+## Addendum (2026-11-30): duplicate popover
+
+Chosen on the design board as option C2 ("sliding pointer"). Clicking or hovering a striped duplicate tick draws a bracket under the gauge joining every copy of that page. A popover below it has one "Close tab N" button per copy, with its last-used age. The popover's pointer slides to the copy whose button is hovered or focused, and that copy's tick dims.
+
+- `src/lib/tidy.ts`: `duplicateGroups` lists every copy of each duplicated page in tab order. `summarise` returns it as `groups`, and each category entry now carries `title` and `lastAccessed`.
+- `closeTabs` message and `closeTabsIn` in `src/background/tidy.ts` close chosen tabs in one window. `tidyWindow` reuses it.
+- `src/popup/dupPopover.ts` draws the bracket and popover; `fillTidy` attaches it in tick mode only (60 tabs or fewer). Closing goes through the existing "Closed N tabs. Undo" status.
+- Not in block mode: above 60 tabs there is no per-tab tick to click.
