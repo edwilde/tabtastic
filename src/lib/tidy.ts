@@ -171,3 +171,12 @@ export function summarise(
     .map((c) => c.id);
   return { categories, counts, closeIds, groups: duplicateGroups(tabs) };
 }
+
+/**
+ * The tabs Tidy would close, optionally limited to one category
+ */
+export function closeIdsOf(summary: TidySummary, category?: TidyCategory): number[] {
+  if (!category) return summary.closeIds;
+  const wanted = new Set(summary.categories.filter((c) => c.category === category).map((c) => c.id));
+  return summary.closeIds.filter((id) => wanted.has(id));
+}

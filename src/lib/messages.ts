@@ -1,7 +1,7 @@
 // Typed message contract between popup/options and the service worker.
 // Append-only — each ticket adds its message types under a fence.
 
-import type { TidySummary } from './tidy';
+import type { TidyCategory, TidySummary } from './tidy';
 
 export type AnyRequest = { type: string; [k: string]: unknown };
 export type AnyResponse = { ok: boolean; error?: string; [k: string]: unknown };
@@ -109,7 +109,7 @@ export type GetTidySummaryResponse =
   | { ok: true; summary: TidySummary }
   | { ok: false; error: string };
 
-export type TidyWindowRequest = { type: 'tidyWindow'; windowId: number };
+export type TidyWindowRequest = { type: 'tidyWindow'; windowId: number; category?: TidyCategory };
 export type TidyWindowResponse =
   | { ok: true; closed: ReopenTab[] }
   | { ok: false; error: string };

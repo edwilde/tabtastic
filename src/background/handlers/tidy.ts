@@ -16,7 +16,7 @@ chrome.runtime.onMessage.addListener((msg: Req, _sender, sendResponse) => {
       if (msg.type === 'getTidySummary') {
         sendResponse({ ok: true, summary: await windowSummary(msg.windowId) });
       } else if (msg.type === 'tidyWindow') {
-        sendResponse({ ok: true, closed: await tidyWindow(msg.windowId) });
+        sendResponse({ ok: true, closed: await tidyWindow(msg.windowId, msg.category) });
       } else if (msg.type === 'closeTabs') {
         sendResponse({ ok: true, closed: await closeTabsIn(msg.windowId, msg.tabIds) });
       } else {

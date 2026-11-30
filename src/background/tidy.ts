@@ -3,12 +3,14 @@
 
 import { bindings, ensureHydrated, settings } from './runtime';
 import {
+  closeIdsOf,
   duplicateIds,
   staleIds,
   summarise,
   withCarriedAges,
   type CarriedAge,
   type TabLite,
+  type TidyCategory,
   type TidySummary,
 } from '../lib/tidy';
 import type { ReopenTab } from '../lib/messages';
@@ -81,13 +83,13 @@ export async function closeTabsIn(windowId: number, tabIds: number[], tabs?: Tab
 }
 
 /**
- * Close the window's duplicates and due-to-close tabs, returning what was closed
+ * Close the window's duplicates and due-to-close tabs, or only one of those, returning what was closed
  */
-export async function tidyWindow(windowId: number): Promise<ReopenTab[]> {
+export async function tidyWindow(windowId: number, category?: TidyCategory): Promise<ReopenTab[]> {
   const tabs = await tabsFor(windowId);
   const s = await settings.read();
-  const { closeIds } = summarise(tabs, Date.now(), s, await inScope(windowId, s));
-  return closeTabsIn(windowId, closeIds, tabs);
+  const summary = summarise(tabs, Date.now(), s, await inScope(windowId, s));
+  return closeTabsIn(windowId, closeIdsOf(summary, category), tabs);
 }
 
 /**

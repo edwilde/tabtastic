@@ -28,6 +28,8 @@ export type DupPopoverOptions = DupShared;
 export interface DupListOptions extends DupShared {
   /** The legend entry that opens the list */
   button: HTMLButtonElement;
+  /** Close every spare copy, keeping one of each page */
+  onCloseAll: () => void;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -291,6 +293,31 @@ export function attachDupList(o: DupListOptions): void {
     const arrow = make('span', 'dup-arrow');
     arrow.style.setProperty('--ax', `${bb.left + 4 - br.left - 16}px`);
     pop.append(arrow);
+    const spare = o.groups.flatMap((g) => copiesOf(g, o)).filter((c) => c.category === 'duplicate');
+    if (spare.length) {
+      const all = make('button', 'dup-close dup-all g-duplicate');
+      all.type = 'button';
+      all.append(make('span', 'dup-sw'), `Close all ${spare.length}`);
+      /**
+       * Mark every spare copy as about to close on the gauge and in the list
+       */
+      const lightAll = (on: boolean) => {
+        o.gauge.classList.toggle('focusing', on);
+        for (const c of spare) {
+          tick(c.id)?.classList.toggle('hl', on);
+          tick(c.id)?.classList.toggle('dying', on);
+          pop?.querySelector(`[data-copy="${c.id}"]`)?.classList.toggle('dying', on);
+        }
+      };
+      all.addEventListener('mouseenter', () => lightAll(true));
+      all.addEventListener('mouseleave', () => lightAll(false));
+      all.addEventListener('focus', () => lightAll(engaged(all)));
+      all.addEventListener('blur', () => lightAll(false));
+      all.addEventListener('click', () => o.onCloseAll());
+      const bar = make('div', 'dup-allbar');
+      bar.append(make('span', '', 'Keeps one copy of each page'), all);
+      pop.append(bar);
+    }
     for (const group of o.groups) {
       const copies = copiesOf(group, o);
       if (!copies.length) continue;

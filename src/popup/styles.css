@@ -696,6 +696,31 @@ button.dup-close:hover .dup-sw,
   border-top: 1px solid var(--border);
 }
 .dup-list { z-index: 10; }
+.dup-allbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--fg-soft);
+}
+button.dup-close.dup-all {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--accent-fg);
+}
+button.dup-close.dup-all > .dup-sw {
+  background: var(--accent-fg);
+  box-shadow: none;
+}
+button.dup-close.dup-all:hover { filter: brightness(0.9); }
+.tidy-status .sep {
+  margin: 0 6px;
+  color: var(--border-strong);
+}
 .dup-list .dup-acts { margin-top: 8px; }
 .dup-list .dup-arrow { transition: none; }
 @media (prefers-color-scheme: dark) {

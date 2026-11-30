@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  closeIdsOf,
   DAY_MS,
   duplicateGroups,
   duplicateIds,
@@ -264,6 +265,45 @@ describe('summarise', () => {
     const got = summarise(tabs, NOW, ON, false);
     expect(got.counts.close).toBe(0);
     expect(got.closeIds).toEqual([]);
+  });
+});
+
+describe('closeIdsOf', () => {
+  const tabs = [
+    tab(1, { url: 'https://a.test/x' }),
+    tab(2, { url: 'https://a.test/x', lastAccessed: NOW - 30 * DAY_MS }),
+    tab(3, { lastAccessed: NOW - 30 * DAY_MS }),
+    tab(4, { url: 'https://b.test/y' }),
+    tab(5, { url: 'https://b.test/y', lastAccessed: NOW - 1 }),
+  ];
+  const summary = summarise(tabs, NOW, ON, true);
+
+  /**
+   * Check every closable tab is returned when no category is given
+   */
+  it('returns duplicates and due-to-close tabs together by default', () => {
+    expect(closeIdsOf(summary)).toEqual([2, 3, 5]);
+  });
+
+  /**
+   * Check only the spare copies are returned for the duplicate category
+   */
+  it('returns only duplicates', () => {
+    expect(closeIdsOf(summary, 'duplicate')).toEqual([2, 5]);
+  });
+
+  /**
+   * Check only stale tabs are returned for the close category
+   */
+  it('returns only due-to-close tabs', () => {
+    expect(closeIdsOf(summary, 'close')).toEqual([3]);
+  });
+
+  /**
+   * Check a category Tidy never closes returns nothing
+   */
+  it('returns nothing for active or asleep tabs', () => {
+    expect(closeIdsOf(summary, 'active')).toEqual([]);
   });
 });
 

@@ -423,7 +423,7 @@ async function fillTidy(
     block.hidden = true;
     return;
   }
-  const { categories, counts, closeIds, groups } = resp.summary;
+  const { categories, counts, groups } = resp.summary;
   const gauge = el('div', { class: 'gauge' });
   const ticks = categories.length <= GAUGE_TICK_LIMIT;
   const inGroup = new Set(groups.flat());
@@ -477,15 +477,23 @@ async function fillTidy(
       await fillTidy(block, windowId, [], true);
     });
     status.append(undo);
-  } else if (closeIds.length) {
-    const go = el('button', { class: 'link', type: 'button' }, [
-      `Close ${closeIds.length} tab${closeIds.length === 1 ? '' : 's'}`,
-    ]);
-    go.addEventListener('click', async () => {
-      const r = await send<TidyWindowResponse>({ type: 'tidyWindow', windowId });
-      if (r.ok) await fillTidy(block, windowId, r.closed, true);
-      else alertError(r.error);
-    });
+  }
+  /**
+   * Close every tab of one category through the background, then show Undo
+   */
+  const tidyOnly = async (category: TidyCategory) => {
+    const r = await send<TidyWindowResponse>({ type: 'tidyWindow', windowId, category });
+    if (r.ok) await fillTidy(block, windowId, r.closed, true);
+    else alertError(r.error);
+  };
+  if (counts.close) {
+    if (closed.length) {
+      const sep = el('span', { class: 'sep' }, ['|']);
+      sep.setAttribute('aria-hidden', 'true');
+      status.append(sep);
+    }
+    const go = el('button', { class: 'link', type: 'button' }, [`Close ${counts.close} due to close`]);
+    go.addEventListener('click', () => void tidyOnly('close'));
     status.append(go);
   }
   detachDupPopover(block);
@@ -505,7 +513,7 @@ async function fillTidy(
       },
     };
     if (ticks) attachDupPopover(dup);
-    if (dupEntry) attachDupList({ ...dup, button: dupEntry });
+    if (dupEntry) attachDupList({ ...dup, button: dupEntry, onCloseAll: () => void tidyOnly('duplicate') });
   }
   if (focus) block.querySelector<HTMLButtonElement>('.tidy-status button')?.focus({ preventScroll: true });
 }
