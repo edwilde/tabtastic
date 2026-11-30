@@ -48,6 +48,8 @@ export function isProtected(tab: TabLite): boolean {
  * Rank a duplicate for keeping: lower sorts first and is the one kept
  */
 function keeperOrder(a: TabLite, b: TabLite): number {
+  const ap = isProtected(a);
+  if (ap !== isProtected(b)) return ap ? -1 : 1;
   if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
   const ag = a.groupId !== -1;
   const bg = b.groupId !== -1;
@@ -105,6 +107,22 @@ export function duplicateGroups(tabs: TabLite[]): number[][] {
   return byPage(tabs)
     .filter((list) => list.some((t) => dups.has(t.id)))
     .map((list) => [...list].sort((a, b) => a.index - b.index).map((t) => t.id));
+}
+
+/** The last-used time a reopened tab had before it was closed, and its own time at reopening */
+export interface CarriedAge {
+  was: number;
+  at: number;
+}
+
+/**
+ * Give reopened tabs that have not been used since their old last-used time back
+ */
+export function withCarriedAges(tabs: TabLite[], ages: Record<number, CarriedAge>): TabLite[] {
+  return tabs.map((t) => {
+    const age = ages[t.id];
+    return age && t.lastAccessed === age.at ? { ...t, lastAccessed: age.was } : t;
+  });
 }
 
 /**

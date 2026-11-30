@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { DAY_MS, duplicateGroups, duplicateIds, isProtected, staleIds, summarise, type TabLite } from '../../src/lib/tidy';
+import {
+  DAY_MS,
+  duplicateGroups,
+  duplicateIds,
+  isProtected,
+  staleIds,
+  summarise,
+  withCarriedAges,
+  type TabLite,
+} from '../../src/lib/tidy';
 
 const NOW = 1_800_000_000_000;
 
@@ -85,7 +94,7 @@ describe('duplicateIds', () => {
   });
 
   /**
-   * Check an active or audible duplicate is never returned
+   * Check an active or audible duplicate is never returned and the other copies still are
    */
   it('never closes an active or audible duplicate', () => {
     const tabs = [
@@ -93,7 +102,19 @@ describe('duplicateIds', () => {
       tab(2, { url: 'https://a.test/x', active: true, lastAccessed: NOW - 1 }),
       tab(3, { url: 'https://a.test/x', audible: true, lastAccessed: NOW - 2 }),
     ];
-    expect(duplicateIds(tabs)).toEqual([]);
+    expect(duplicateIds(tabs)).toEqual([1]);
+  });
+
+  /**
+   * Check a newer copy of the active tab's page is still closable
+   */
+  it('keeps the active copy when a newer copy exists', () => {
+    const tabs = [
+      tab(1, { url: 'https://a.test/x', active: true, lastAccessed: NOW - 9 }),
+      tab(2, { url: 'https://a.test/x', lastAccessed: NOW - 1 }),
+      tab(3, { url: 'https://a.test/x', lastAccessed: NOW }),
+    ];
+    expect(duplicateIds(tabs).sort()).toEqual([2, 3]);
   });
 
   /**
@@ -151,7 +172,7 @@ describe('duplicateGroups', () => {
    */
   it('skips pages with nothing Tidy could close', () => {
     const tabs = [
-      tab(1, { url: 'https://a.test/x', lastAccessed: NOW }),
+      tab(1, { url: 'https://a.test/x', audible: true, lastAccessed: NOW }),
       tab(2, { url: 'https://a.test/x', active: true, lastAccessed: NOW - 1 }),
       tab(3, { url: 'https://a.test/z' }),
     ];
@@ -243,5 +264,25 @@ describe('summarise', () => {
     const got = summarise(tabs, NOW, ON, false);
     expect(got.counts.close).toBe(0);
     expect(got.closeIds).toEqual([]);
+  });
+});
+
+describe('withCarriedAges', () => {
+  /**
+   * Check a reopened tab unused since its reopening takes its old last-used time
+   */
+  it('restores the last use of an untouched reopened tab', () => {
+    const got = withCarriedAges([tab(1, { lastAccessed: NOW }), tab(2, { lastAccessed: NOW })], {
+      1: { was: NOW - 20 * DAY_MS, at: NOW },
+    });
+    expect(got.map((t) => t.lastAccessed)).toEqual([NOW - 20 * DAY_MS, NOW]);
+  });
+
+  /**
+   * Check a reopened tab used since its reopening keeps its live last-used time
+   */
+  it('drops the carried age once the tab is used again', () => {
+    const got = withCarriedAges([tab(1, { lastAccessed: NOW + 5 })], { 1: { was: NOW - 20 * DAY_MS, at: NOW } });
+    expect(got[0]?.lastAccessed).toBe(NOW + 5);
   });
 });

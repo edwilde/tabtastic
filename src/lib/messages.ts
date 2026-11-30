@@ -96,7 +96,13 @@ export type SetSettingsResponse =
 // === /T3 ===
 
 // === T4: tidy tabs ===
-export type ReopenTab = { url: string; index: number };
+export type ReopenTab = {
+  url: string;
+  index: number;
+  lastAccessed?: number;
+  groupId?: number;
+  discarded?: boolean;
+};
 
 export type GetTidySummaryRequest = { type: 'getTidySummary'; windowId: number };
 export type GetTidySummaryResponse =
