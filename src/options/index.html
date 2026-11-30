@@ -25,6 +25,42 @@
           <span class="settings-label-caption">Re-links restored windows to their project by matching tab URLs after a browser restart.</span>
         </span>
       </label>
+      <h2 class="settings-sub">Tidying</h2>
+      <div class="settings-stack">
+        <label class="settings-row">
+          <input type="checkbox" id="staleSleepEnabled" />
+          <span class="settings-label">
+            <span class="settings-label-title">Sleep tabs unused for <input class="inline-num" type="number" id="staleSleepDays" min="1" max="365" aria-label="Sleep after days" /> days</span>
+            <span class="settings-label-caption">Frees memory. The tab stays and reloads when clicked.</span>
+          </span>
+        </label>
+        <label class="settings-row">
+          <input type="checkbox" id="staleCloseEnabled" />
+          <span class="settings-label">
+            <span class="settings-label-title">Close tabs unused for <input class="inline-num" type="number" id="staleCloseDays" min="1" max="365" aria-label="Close after days" /> days</span>
+            <span class="settings-label-caption">Pinned, playing and draft-looking tabs are never closed.</span>
+            <span class="settings-error" id="staleError" role="alert" hidden></span>
+          </span>
+        </label>
+        <div class="settings-row settings-row--plain">
+          <span class="settings-label">
+            <span class="settings-label-title">Apply in
+              <select id="staleScope" aria-label="Windows to apply to">
+                <option value="projects">project windows only</option>
+                <option value="all">all windows</option>
+              </select>
+            </span>
+            <span class="settings-label-caption">Project windows have snapshots, so closed tabs can be restored.</span>
+          </span>
+        </div>
+        <div class="settings-row settings-row--plain" role="radiogroup" aria-labelledby="dupTitle">
+          <span class="settings-label">
+            <span class="settings-label-title" id="dupTitle">Close duplicate tabs in a window</span>
+            <label class="settings-radio"><input type="radio" name="duplicateMode" value="tidy" /> Only when I press Tidy in the popup</label>
+            <label class="settings-radio"><input type="radio" name="duplicateMode" value="sweep" /> Also with the hourly sweep</label>
+          </span>
+        </div>
+      </div>
     </section>
     <dialog id="strategy-dialog">
       <form method="dialog">

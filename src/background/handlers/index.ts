@@ -5,3 +5,4 @@ import './project';
 import './snapshot';
 import './export-import';
 import './settings';
+import './tidy';
