@@ -15,11 +15,12 @@
   --surface-2: #f5f7fa;
   --fg: #0f172a;
   --fg-soft: #334155;
-  --muted: #64748b;
+  --muted: #475569;
+  --accent-text: #0e7490;
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
   --accent: #00acc1;
-  --accent-hover: #0891a3;
+  --accent-hover: #155e75;
   --accent-glow: rgba(0, 172, 193, 0.16);
   --accent-fg: #ffffff;
   --danger: #b91c1c;
@@ -38,7 +39,8 @@
     --surface-2: #161b23;
     --fg: #f1f5f9;
     --fg-soft: #cbd5e1;
-    --muted: #94a3b8;
+    --muted: #a8b4c4;
+    --accent-text: #22d3ee;
     --border: #1f2630;
     --border-strong: #2d3641;
     --accent: #22d3ee;
@@ -136,7 +138,7 @@ th, td {
 th {
   font-weight: 600;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   background: var(--surface-2);
@@ -193,15 +195,15 @@ button {
   transition: border-color 120ms, color 120ms, background 120ms, transform 80ms;
 }
 button:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
 }
 button:active { transform: translateY(1px); }
 
 button.primary {
-  background: var(--accent);
+  background: var(--accent-text);
   color: var(--accent-fg);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   font-weight: 600;
   box-shadow: var(--shadow-sm);
 }
@@ -230,7 +232,7 @@ input[type='text'] {
 }
 input[type='text']:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
@@ -287,7 +289,7 @@ tr.restore-panel td {
   animation: slide-in 200ms ease-out;
 }
 .restore-heading {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
@@ -342,7 +344,7 @@ tr.restore-panel td {
 }
 
 .last-size {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
@@ -371,7 +373,7 @@ tr.restore-panel td {
 
 .banner {
   background: var(--surface);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-text);
   border-left-width: 3px;
   border-radius: var(--radius);
   padding: 14px 18px;
@@ -435,7 +437,7 @@ dialog fieldset label:hover {
 }
 dialog fieldset input[type='radio'] {
   margin-top: 2px;
-  accent-color: var(--accent);
+  accent-color: var(--accent-text);
 }
 dialog menu {
   margin: 0;
@@ -482,7 +484,7 @@ section.settings h2 {
 
 .settings-row input[type='checkbox'] {
   margin-top: 2px;
-  accent-color: var(--accent);
+  accent-color: var(--accent-text);
   flex-shrink: 0;
   width: 15px;
   height: 15px;
@@ -571,7 +573,7 @@ section.settings h2.settings-sub {
 }
 .inline-num:focus-visible,
 #staleScope:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 1px;
 }
 .settings-radio {
@@ -585,7 +587,7 @@ section.settings h2.settings-sub {
 }
 .settings-radio input {
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--accent-text);
 }
 .settings-error {
   font-size: 12px;
