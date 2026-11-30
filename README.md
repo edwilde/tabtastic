@@ -14,7 +14,7 @@ Save and restore your Chrome project windows — tab groups, colors, names, and 
 - **Time Machine auto-save.** A 4-slot rolling backup (last hour, last day, last week, last month) per project, so you can always roll back to a recent good state if Chrome loses your groups.
 - **Named snapshots.** Save explicit "clean baselines" you can return to whenever the window has accumulated cruft.
 - **One-click restore.** Open a fresh window with all groups, colors, and tab order rebuilt exactly as saved.
-- **Tidy the window.** The popup shows a gauge of the window's tabs: active, asleep, due to close and duplicate. One click closes the duplicates and due-to-close tabs, with Undo. Click a striped duplicate tick to see every copy of that page joined on the gauge, and close whichever one you like.
+- **Tidy the window.** The popup shows a gauge of the window's tabs: active, asleep, due to close and duplicate. One click closes the duplicates and due-to-close tabs, with Undo. Click a striped duplicate tick to see every copy of that page joined on the gauge, and close whichever one you like. Click "N duplicates" under the gauge to list every duplicated page, at any window size.
 - **Stale tab sleep and close (opt-in).** On the options page, set tabs to sleep after X days unused and close after Y days, in project windows or all windows. Pinned, playing and draft-looking tabs are never touched. Duplicates can also be closed by the hourly sweep.
 - **Local-only by default.** Everything stored in `chrome.storage.local`. Optional JSON export/import for backups across machines.
 

@@ -12,7 +12,7 @@ import type {
   TidyWindowResponse,
 } from '../lib/messages';
 import type { TidyCategory } from '../lib/tidy';
-import { attachDupPopover, detachDupPopover } from './dupPopover';
+import { attachDupList, attachDupPopover, detachDupPopover } from './dupPopover';
 import type { Project, Snapshot, RestoreFailure } from '../lib/types';
 
 function send<T>(msg: unknown): Promise<T> {
@@ -454,10 +454,18 @@ async function fillTidy(
     }
   }
   const legend = el('div', { class: 'legend' });
+  let dupEntry: HTMLButtonElement | undefined;
   for (const [cat, label] of LEGEND) {
     if (cat === 'active' || counts[cat]) {
       const word = cat === 'duplicate' && counts[cat] !== 1 ? 'duplicates' : label;
-      legend.append(el('span', { class: `g-${cat}` }, [`${counts[cat]} ${word}`]));
+      const text = `${counts[cat]} ${word}`;
+      if (cat === 'duplicate' && groups.length) {
+        dupEntry = el('button', { type: 'button', class: `g-${cat}` }, [text]);
+        dupEntry.setAttribute('aria-haspopup', 'dialog');
+        legend.append(dupEntry);
+      } else {
+        legend.append(el('span', { class: `g-${cat}` }, [text]));
+      }
     }
   }
   const status = el('div', { class: 'tidy-status' });
@@ -483,19 +491,21 @@ async function fillTidy(
   detachDupPopover(block);
   block.replaceChildren(gauge, legend, ...(status.childNodes.length ? [status] : []));
   block.hidden = false;
-  if (ticks && groups.length) {
-    attachDupPopover({
+  if (groups.length) {
+    const dup = {
       block,
       gauge,
       groups,
       copies: new Map(categories.map((c, i) => [c.id, { ...c, pos: i + 1 }])),
       age: fmtAge,
-      onClose: async (tabIds) => {
+      onClose: async (tabIds: number[]) => {
         const r = await send<CloseTabsResponse>({ type: 'closeTabs', windowId, tabIds });
         if (r.ok) await fillTidy(block, windowId, r.closed, true);
         else alertError(r.error);
       },
-    });
+    };
+    if (ticks) attachDupPopover(dup);
+    if (dupEntry) attachDupList({ ...dup, button: dupEntry });
   }
   if (focus) block.querySelector<HTMLButtonElement>('.tidy-status button')?.focus({ preventScroll: true });
 }

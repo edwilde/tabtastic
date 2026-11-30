@@ -1,6 +1,7 @@
-// Duplicate popover for the window gauge: a bracket under the gauge joins every
-// copy of a page, and a popover below it offers to close any one copy. Its
-// pointer slides to the copy whose button is hovered or focused.
+// Duplicate choosers for the window gauge. Clicking a duplicate tick opens a
+// popover joined to every copy of that page by a bracket under the gauge; the
+// "N duplicates" legend entry opens a list of every duplicated page. Both offer
+// a Close button per copy.
 
 import type { TidyCategory } from '../lib/tidy';
 
@@ -13,7 +14,7 @@ export interface GaugeCopy {
   lastAccessed?: number;
 }
 
-export interface DupPopoverOptions {
+interface DupShared {
   block: HTMLElement;
   gauge: HTMLElement;
   groups: number[][];
@@ -22,7 +23,15 @@ export interface DupPopoverOptions {
   onClose: (ids: number[]) => void;
 }
 
+export type DupPopoverOptions = DupShared;
+
+export interface DupListOptions extends DupShared {
+  /** The legend entry that opens the list */
+  button: HTMLButtonElement;
+}
+
 const NS = 'http://www.w3.org/2000/svg';
+const SHUT = 'dup:shut';
 const listeners = new WeakMap<HTMLElement, AbortController>();
 
 /**
@@ -36,24 +45,88 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?:
 }
 
 /**
+ * The abort signal for every listener wired to this block
+ */
+function signalFor(block: HTMLElement): AbortSignal {
+  let ctl = listeners.get(block);
+  if (!ctl) {
+    ctl = new AbortController();
+    listeners.set(block, ctl);
+  }
+  return ctl.signal;
+}
+
+/**
  * Remove any popover wiring and open state from the block
  */
 export function detachDupPopover(block: HTMLElement): void {
   listeners.get(block)?.abort();
   listeners.delete(block);
-  block.classList.remove('dup-open');
+  block.classList.remove('dup-open', 'dup-list-open');
   document.body.style.minHeight = '';
 }
 
 /**
- * Wire the gauge's duplicate ticks to the popover, replacing any earlier wiring on the block
+ * Close whichever duplicate chooser is open on the block
+ */
+function shutOthers(block: HTMLElement): void {
+  block.dispatchEvent(new Event(SHUT));
+}
+
+/**
+ * Grow the page so a popover hanging below the fold can be scrolled to
+ */
+function fitBody(pop: HTMLElement): void {
+  const bottom = pop.getBoundingClientRect().bottom + window.scrollY + 12;
+  if (bottom > document.documentElement.scrollHeight) document.body.style.minHeight = `${bottom}px`;
+}
+
+/**
+ * Build a Close button and last-used age for each copy of a page
+ */
+function copyRows(
+  copies: GaugeCopy[],
+  o: DupShared,
+  hover: (c: GaugeCopy, on: boolean, b: HTMLButtonElement) => void,
+): HTMLElement {
+  const acts = make('div', 'dup-acts');
+  for (const c of copies) {
+    const wrap = make('div', 'dup-copy');
+    wrap.dataset.copy = String(c.id);
+    const b = make('button', `dup-close g-${c.category}`);
+    b.type = 'button';
+    b.append(make('span', 'dup-sw'), `Close tab ${c.pos}`);
+    b.addEventListener('mouseenter', () => hover(c, true, b));
+    b.addEventListener('mouseleave', () => hover(c, false, b));
+    b.addEventListener('focus', () => hover(c, true, b));
+    b.addEventListener('blur', () => hover(c, false, b));
+    b.addEventListener('click', () => o.onClose([c.id]));
+    wrap.append(b);
+    if (c.lastAccessed !== undefined) wrap.append(make('span', 'dup-age', o.age(c.lastAccessed)));
+    acts.append(wrap);
+  }
+  return acts;
+}
+
+/**
+ * The copies of one group that the window summary still knows about
+ */
+function copiesOf(group: number[], o: DupShared): GaugeCopy[] {
+  return group.map((g) => o.copies.get(g)).filter((c): c is GaugeCopy => !!c);
+}
+
+/**
+ * Whether a Close button is hovered or has keyboard focus
+ */
+function engaged(b: HTMLButtonElement): boolean {
+  return b.matches(':hover') || b.matches(':focus-visible');
+}
+
+/**
+ * Wire the gauge's duplicate ticks to the bracket popover
  */
 export function attachDupPopover(o: DupPopoverOptions): void {
-  detachDupPopover(o.block);
-  const ctl = new AbortController();
-  listeners.set(o.block, ctl);
-  const signal = ctl.signal;
-
+  const signal = signalFor(o.block);
   const groupOf = new Map<number, number[]>();
   for (const g of o.groups) for (const id of g) groupOf.set(id, g);
   let open: { id: number; pinned: boolean } | null = null;
@@ -89,9 +162,9 @@ export function attachDupPopover(o: DupPopoverOptions): void {
   function show(id: number, pinned: boolean, focus: boolean): void {
     const group = groupOf.get(id);
     if (!group) return;
-    shut();
+    shutOthers(o.block);
     open = { id, pinned };
-    const copies = group.map((g) => o.copies.get(g)).filter((c): c is GaugeCopy => !!c);
+    const copies = copiesOf(group, o);
     const current = o.copies.get(id)!;
     o.block.classList.add('dup-open');
     o.gauge.classList.add('focusing');
@@ -143,32 +216,19 @@ export function attachDupPopover(o: DupPopoverOptions): void {
       ext.setAttribute('class', `g-${k.category}`);
     };
 
-    const acts = make('div', 'dup-acts');
-    for (const c of copies) {
-      const wrap = make('div', 'dup-copy');
-      wrap.dataset.copy = String(c.id);
-      const b = make('button', `dup-close g-${c.category}`);
-      b.type = 'button';
-      b.append(make('span', 'dup-sw'), `Close tab ${c.pos}`);
-      b.addEventListener('mouseenter', () => { mark(c.id, true); slide(c); });
-      b.addEventListener('mouseleave', () => { mark(c.id, false); slide(null); });
-      b.addEventListener('focus', () => { if (b.matches(':focus-visible')) mark(c.id, true); slide(c); });
-      b.addEventListener('blur', () => { mark(c.id, false); slide(null); });
-      b.addEventListener('click', () => o.onClose([c.id]));
-      wrap.append(b);
-      if (c.lastAccessed !== undefined) wrap.append(make('span', 'dup-age', o.age(c.lastAccessed)));
-      acts.append(wrap);
-    }
+    const acts = copyRows(copies, o, (c, on, b) => {
+      mark(c.id, on && engaged(b));
+      slide(on ? c : null);
+    });
     pop.append(arrow, make('div', 'dup-title', current.title), acts);
     layer.append(svg, pop);
     o.block.append(layer);
     slide(null);
-
-    const bottom = pop.getBoundingClientRect().bottom + window.scrollY + 12;
-    if (bottom > document.documentElement.scrollHeight) document.body.style.minHeight = `${bottom}px`;
+    fitBody(pop);
     if (focus) pop.querySelector<HTMLButtonElement>(`[data-copy="${id}"] button`)?.focus();
   }
 
+  o.block.addEventListener(SHUT, () => { if (open) shut(); }, { signal });
   o.gauge.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>('button[data-id]');
     if (b) show(Number(b.dataset.id), true, e.detail === 0);
@@ -176,6 +236,7 @@ export function attachDupPopover(o: DupPopoverOptions): void {
   o.gauge.addEventListener('pointerover', (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>('button[data-id]');
     if (!b || open?.pinned || open?.id === Number(b.dataset.id)) return;
+    if (o.block.classList.contains('dup-list-open')) return;
     show(Number(b.dataset.id), false, false);
   }, { signal });
   o.block.addEventListener('pointerleave', () => { if (open && !open.pinned) shut(); }, { signal });
@@ -187,5 +248,87 @@ export function attachDupPopover(o: DupPopoverOptions): void {
   }, { signal });
   document.addEventListener('pointerdown', (e) => {
     if (open?.pinned && !o.block.contains(e.target as Node)) shut();
+  }, { signal });
+}
+
+/**
+ * Wire the legend's duplicates entry to a list of every duplicated page
+ */
+export function attachDupList(o: DupListOptions): void {
+  const signal = signalFor(o.block);
+  let pop: HTMLElement | null = null;
+  const tick = (id: number) => o.gauge.querySelector<HTMLElement>(`[data-id="${id}"]`);
+
+  /**
+   * Remove the list and restore the legend entry
+   */
+  function shut(refocus = false): void {
+    if (!pop) return;
+    pop.remove();
+    pop = null;
+    o.button.setAttribute('aria-expanded', 'false');
+    o.block.classList.remove('dup-list-open');
+    o.gauge.classList.remove('focusing');
+    o.gauge.querySelectorAll('.hl').forEach((n) => n.classList.remove('hl', 'dying'));
+    document.body.style.minHeight = '';
+    if (refocus) o.button.focus();
+  }
+
+  /**
+   * Open the list under the legend entry
+   */
+  function show(focus: boolean): void {
+    shutOthers(o.block);
+    const br = o.block.getBoundingClientRect();
+    const bb = o.button.getBoundingClientRect();
+    pop = make('div', 'dup-pop dup-list');
+    pop.id = 'dup-list';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Duplicate pages');
+    pop.style.left = '16px';
+    pop.style.top = `${bb.bottom - br.top + 10}px`;
+    pop.style.width = `${br.width - 32}px`;
+    const arrow = make('span', 'dup-arrow');
+    arrow.style.setProperty('--ax', `${bb.left + 4 - br.left - 16}px`);
+    pop.append(arrow);
+    for (const group of o.groups) {
+      const copies = copiesOf(group, o);
+      if (!copies.length) continue;
+      const page = make('div', 'dup-page');
+      page.append(
+        make('div', 'dup-title', copies[0]!.title),
+        copyRows(copies, o, (c, on, b) => {
+          const t = tick(c.id);
+          if (!t) return;
+          const lit = on && engaged(b);
+          o.gauge.classList.toggle('focusing', lit);
+          t.classList.toggle('hl', lit);
+          t.classList.toggle('dying', lit);
+        }),
+      );
+      pop.append(page);
+    }
+    o.button.setAttribute('aria-expanded', 'true');
+    o.block.classList.add('dup-list-open');
+    o.block.append(pop);
+    fitBody(pop);
+    if (focus) pop.querySelector<HTMLButtonElement>('button')?.focus();
+  }
+
+  o.button.setAttribute('aria-controls', 'dup-list');
+  o.button.setAttribute('aria-expanded', 'false');
+  o.block.addEventListener(SHUT, () => shut(), { signal });
+  o.button.addEventListener('click', (e) => {
+    if (pop) shut();
+    else show(e.detail === 0);
+  }, { signal });
+  o.block.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pop) {
+      e.preventDefault();
+      shut(true);
+    }
+  }, { signal });
+  document.addEventListener('pointerdown', (e) => {
+    if (pop && !o.block.contains(e.target as Node)) shut();
   }, { signal });
 }
