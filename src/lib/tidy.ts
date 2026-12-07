@@ -16,6 +16,8 @@ export interface TabLite {
   groupId: number;
   lastAccessed?: number;
   openedAt?: number;
+  persisted?: boolean;
+  persistedAt?: number;
 }
 
 export type TidyCategory = 'active' | 'asleep' | 'close' | 'duplicate';
@@ -28,8 +30,10 @@ export interface TidySummary {
     url: string;
     lastAccessed?: number;
     openedAt?: number;
+    persisted?: boolean;
+    persistedAt?: number;
   }[];
-  counts: Record<TidyCategory, number>;
+  counts: Record<TidyCategory, number> & { persistent: number };
   closeIds: number[];
   /** Ids of every copy of each duplicated page, in tab order */
   groups: number[][];
@@ -83,6 +87,7 @@ function fragmentOf(url: string): string {
 function byPage(tabs: TabLite[]): TabLite[][] {
   const groups = new Map<string, TabLite[]>();
   for (const tab of tabs) {
+    if (tab.persisted) continue;
     const base = normalizeUrl(tab.url);
     if (!base) continue;
     const key = base + fragmentOf(tab.url);
@@ -148,7 +153,7 @@ export function staleIds(
   for (const tab of tabs) {
     if (tab.lastAccessed === undefined || isProtected(tab)) continue;
     const idle = now - tab.lastAccessed;
-    if (s.staleCloseEnabled && idle >= s.staleCloseDays * DAY_MS) close.push(tab.id);
+    if (!tab.persisted && s.staleCloseEnabled && idle >= s.staleCloseDays * DAY_MS) close.push(tab.id);
     else if (s.staleSleepEnabled && !tab.discarded && idle >= s.staleSleepDays * DAY_MS) {
       sleep.push(tab.id);
     }
@@ -169,17 +174,18 @@ export function summarise(
   const closing = new Set(inScope ? staleIds(tabs, now, s).close : []);
   if (inScope && s.staleListEnabled) {
     for (const tab of tabs) {
-      if (tab.lastAccessed === undefined || isProtected(tab)) continue;
+      if (tab.lastAccessed === undefined || tab.persisted || isProtected(tab)) continue;
       if (now - tab.lastAccessed >= s.staleListDays * DAY_MS) closing.add(tab.id);
     }
   }
-  const counts: Record<TidyCategory, number> = { active: 0, asleep: 0, close: 0, duplicate: 0 };
+  const counts = { active: 0, asleep: 0, close: 0, duplicate: 0, persistent: 0 };
   const categories = tabs.map((tab) => {
     let category: TidyCategory = 'active';
     if (dups.has(tab.id)) category = 'duplicate';
     else if (closing.has(tab.id)) category = 'close';
     else if (tab.discarded) category = 'asleep';
     counts[category]++;
+    if (tab.persisted) counts.persistent++;
     return {
       id: tab.id,
       category,
@@ -187,6 +193,8 @@ export function summarise(
       url: tab.url,
       lastAccessed: tab.lastAccessed,
       openedAt: tab.openedAt,
+      persisted: tab.persisted,
+      persistedAt: tab.persistedAt,
     };
   });
   const closeIds = categories

@@ -103,6 +103,8 @@ export type ReopenTab = {
   openedAt?: number;
   groupId?: number;
   discarded?: boolean;
+  persisted?: boolean;
+  persistedAt?: number;
 };
 
 export type GetTidySummaryRequest = { type: 'getTidySummary'; windowId: number };
@@ -121,6 +123,9 @@ export type CloseTabsResponse = TidyWindowResponse;
 export type ReopenTabsRequest = { type: 'reopenTabs'; windowId: number; tabs: ReopenTab[] };
 /** `ids` holds the new tab id for each requested tab, in request order, or null when it could not be made */
 export type ReopenTabsResponse = { ok: true; ids: (number | null)[] } | { ok: false; error: string };
+
+export type PersistTabRequest = { type: 'persistTab'; tabId: number; on: boolean };
+export type PersistTabResponse = { ok: true } | { ok: false; error: string };
 // === /T4 ===
 
 // Helper alias for re-export usage.

@@ -18,6 +18,7 @@ import type { ReopenTab } from '../lib/messages';
 import type { SettingsState } from '../lib/settings';
 
 export const SWEEP_ALARM = 'tidy-sweep';
+export const PERSIST_KEY = 'persisted';
 const AGES_KEY = 'tidyCarriedAges';
 
 /**
@@ -26,6 +27,22 @@ const AGES_KEY = 'tidyCarriedAges';
 async function carriedAges(): Promise<Record<number, CarriedAge>> {
   const got = await chrome.storage.session.get(AGES_KEY);
   return (got[AGES_KEY] as Record<number, CarriedAge> | undefined) ?? {};
+}
+
+/**
+ * Read the time a tab was persisted, if it is
+ */
+async function persistedAt(tabId: number): Promise<number | undefined> {
+  const value = await chrome.sessions.getTabValue(tabId, PERSIST_KEY).catch(() => undefined);
+  return typeof value === 'number' ? value : undefined;
+}
+
+/**
+ * Mark a tab persisted so it is never listed or auto-closed, or release it
+ */
+export async function persistTab(tabId: number, on: boolean): Promise<void> {
+  if (on) await chrome.sessions.setTabValue(tabId, PERSIST_KEY, Date.now());
+  else await chrome.sessions.removeTabValue(tabId, PERSIST_KEY);
 }
 
 /**
@@ -38,7 +55,8 @@ async function tabsFor(windowId: number): Promise<TabLite[]> {
     await chrome.storage.session.get(withIds.map((t) => openedKey(t.id))),
     withIds.map((t) => t.id),
   );
-  const live = withIds.map((t) => ({
+  const marks = await Promise.all(withIds.map((t) => persistedAt(t.id)));
+  const live = withIds.map((t, i) => ({
     id: t.id,
     index: t.index,
     url: t.url || t.pendingUrl || '',
@@ -50,6 +68,8 @@ async function tabsFor(windowId: number): Promise<TabLite[]> {
     groupId: t.groupId,
     lastAccessed: t.lastAccessed,
     openedAt: opened[t.id],
+    persisted: marks[i] !== undefined,
+    persistedAt: marks[i],
   }));
   return withCarriedAges(live, await carriedAges());
 }
@@ -85,6 +105,8 @@ export async function closeTabsIn(windowId: number, tabIds: number[], tabs?: Tab
     openedAt: t.openedAt,
     groupId: t.groupId,
     discarded: t.discarded,
+    persisted: t.persisted,
+    persistedAt: t.persistedAt,
   }));
 }
 
@@ -119,6 +141,7 @@ export async function reopenTabs(windowId: number, tabs: ReopenTab[]): Promise<(
       const id = slept?.id ?? made.id;
       ids.set(t, id);
       const now = (await chrome.tabs.get(id).catch(() => made)).lastAccessed;
+      if (t.persisted) await chrome.sessions.setTabValue(id, PERSIST_KEY, t.persistedAt ?? Date.now()).catch(() => undefined);
       if (t.openedAt !== undefined) await chrome.storage.session.set({ [openedKey(id)]: t.openedAt });
       if (t.lastAccessed !== undefined && now !== undefined) ages[id] = { was: t.lastAccessed, at: now };
     } finally {

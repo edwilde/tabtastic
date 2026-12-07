@@ -8,7 +8,7 @@ export default defineManifest({
   version: '0.12.1',
   // === T01 base permissions ===
   // === T10 adds: alarms ===
-  permissions: ['tabs', 'tabGroups', 'windows', 'storage', 'alarms', 'favicon'],
+  permissions: ['tabs', 'tabGroups', 'windows', 'storage', 'alarms', 'favicon', 'sessions'],
   // === /T10 ===
   // === /T01 ===
   background: { service_worker: 'src/background/index.ts', type: 'module' },

@@ -245,7 +245,7 @@ describe('summarise', () => {
     ];
     const got = summarise(tabs, NOW, ON, true);
     expect(got.categories.map((c) => c.category)).toEqual(['active', 'duplicate', 'close', 'asleep', 'active']);
-    expect(got.counts).toEqual({ active: 2, asleep: 1, close: 1, duplicate: 1 });
+    expect(got.counts).toEqual({ active: 2, asleep: 1, close: 1, duplicate: 1, persistent: 0 });
     expect(got.closeIds).toEqual([2, 3]);
     expect(got.groups).toEqual([[1, 2]]);
   });
@@ -406,5 +406,59 @@ describe('old tabs listed by the list threshold', () => {
     const got = summarise([tab(1, { url: 'https://example.com/x', lastAccessed: old }), tab(2, { url: 'https://example.com/x', lastAccessed: old })], NOW, LIST_ONLY, true);
     expect(got.counts.duplicate).toBe(1);
     expect(got.counts.close).toBe(1);
+  });
+});
+
+describe('persisted tabs', () => {
+  const old = NOW - 30 * DAY_MS;
+
+  /**
+   * Check a persisted tab is never listed to close at the list or auto-close thresholds
+   */
+  it('is never close in the summary', () => {
+    const got = summarise([tab(1, { lastAccessed: old, persisted: true, persistedAt: 5 })], NOW, { ...ON, staleListEnabled: true, staleListDays: 7 }, true);
+    expect(got.categories[0]?.category).toBe('active');
+    expect(got.counts.close).toBe(0);
+    expect(got.closeIds).toEqual([]);
+  });
+
+  /**
+   * Check the summary counts persisted tabs and carries the persisted time
+   */
+  it('counts persisted tabs and keeps asleep category', () => {
+    const got = summarise([tab(1, { discarded: true, persisted: true, persistedAt: 5 }), tab(2)], NOW, ON, true);
+    expect(got.counts.persistent).toBe(1);
+    expect(got.counts.asleep).toBe(1);
+    expect(got.categories[0]).toMatchObject({ persisted: true, persistedAt: 5 });
+  });
+
+  /**
+   * Check staleIds never closes a persisted tab but may still sleep it
+   */
+  it('is slept but not closed by staleIds', () => {
+    const closeOld = tab(1, { lastAccessed: old, persisted: true });
+    const sleepOld = tab(2, { lastAccessed: NOW - 5 * DAY_MS, persisted: true });
+    const got = staleIds([closeOld, sleepOld], NOW, ON);
+    expect(got.close).toEqual([]);
+    expect(got.sleep).toEqual([1, 2]);
+  });
+
+  /**
+   * Check a persisted tab and an ordinary copy are not a duplicate
+   */
+  it('does not duplicate against an ordinary copy', () => {
+    const tabs = [tab(1, { url: 'https://example.com/x', persisted: true }), tab(2, { url: 'https://example.com/x' })];
+    expect(duplicateIds(tabs)).toEqual([]);
+    expect(duplicateGroups(tabs)).toEqual([]);
+  });
+
+  /**
+   * Check three copies with one persisted still group the other two
+   */
+  it('leaves the other copies as a group', () => {
+    const url = 'https://example.com/x';
+    const tabs = [tab(1, { url, persisted: true }), tab(2, { url }), tab(3, { url })];
+    expect(duplicateIds(tabs)).toHaveLength(1);
+    expect(duplicateGroups(tabs)).toEqual([[2, 3]]);
   });
 });
