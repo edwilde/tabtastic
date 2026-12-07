@@ -7,12 +7,16 @@ import type {
   SuggestRebindResponse,
   CloseTabsResponse,
   GetTidySummaryResponse,
+  GetSettingsResponse,
   ReopenTab,
   ReopenTabsResponse,
   TidyWindowResponse,
 } from '../lib/messages';
 import type { TidyCategory } from '../lib/tidy';
 import { attachDupList, attachDupPopover, detachDupPopover } from './dupPopover';
+import { attachOldList, attachOldPopover, detachOldPopover, undoHint } from './oldPopover';
+import { DEFAULT_SETTINGS } from '../lib/settings';
+import { popBatch, pushBatch, removeTab } from '../lib/oldTabs';
 import type { Project, Snapshot, RestoreFailure } from '../lib/types';
 
 function send<T>(msg: unknown): Promise<T> {
@@ -400,6 +404,40 @@ const LEGEND: [TidyCategory, string][] = [
   ['duplicate', 'duplicate'],
 ];
 
+// Batches of tabs closed from this popup, newest last; Cmd/Ctrl+Z reopens the top one.
+const undoStack: ReopenTab[][] = [];
+// The reopen record of each due tab closed one at a time, so Undo can find its batch.
+const closedById = new Map<number, ReopenTab>();
+let tidyCtx: { block: HTMLElement; windowId: number } | null = null;
+
+/**
+ * Whether the event target is somewhere the user types text
+ */
+function isTextTarget(t: EventTarget | null): boolean {
+  const n = t as HTMLElement | null;
+  return !!n && (n.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName));
+}
+
+/**
+ * Reopen the most recently closed batch and refresh the gauge
+ */
+async function undoLast(): Promise<void> {
+  const ctx = tidyCtx;
+  const batch = popBatch(undoStack);
+  if (!ctx || !batch) return;
+  for (const [id, t] of closedById) if (batch.includes(t)) closedById.delete(id);
+  await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId: ctx.windowId, tabs: batch });
+  await fillTidy(ctx.block, ctx.windowId);
+}
+
+document.addEventListener('keydown', (e) => {
+  const mod = undoHint() === '⌘Z' ? e.metaKey : e.ctrlKey;
+  if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || isTextTarget(e.target)) return;
+  if (!undoStack.length) return;
+  e.preventDefault();
+  void undoLast();
+});
+
 /**
  * Create the gauge container and fill it once the window summary arrives
  */
@@ -427,7 +465,13 @@ async function fillTidy(
   const gauge = el('div', { class: 'gauge' });
   const ticks = categories.length <= GAUGE_TICK_LIMIT;
   const inGroup = new Set(groups.flat());
-  if (ticks && groups.length) {
+  const days = counts.close
+    ? await send<GetSettingsResponse>({ type: 'getSettings' })
+        .then((r) => (r?.ok ? r.settings.staleCloseDays : DEFAULT_SETTINGS.staleCloseDays))
+        .catch(() => DEFAULT_SETTINGS.staleCloseDays)
+    : DEFAULT_SETTINGS.staleCloseDays;
+  tidyCtx = { block, windowId };
+  if (ticks && (groups.length || counts.close)) {
     gauge.setAttribute('role', 'group');
     gauge.setAttribute('aria-label', 'Tabs in this window');
   } else {
@@ -436,11 +480,13 @@ async function fillTidy(
   if (ticks) {
     categories.forEach((c, i) => {
       const dup = c.category === 'duplicate' && inGroup.has(c.id);
-      const t = dup
+      const due = c.category === 'close';
+      const t = dup || due
         ? el('button', { type: 'button', class: `g-${c.category}` })
         : el('i', { class: `g-${c.category}` });
       t.dataset.id = String(c.id);
       if (dup) t.setAttribute('aria-label', `Duplicate, tab ${i + 1}: ${c.title}`);
+      else if (due) t.setAttribute('aria-label', `Due to close, tab ${i + 1}: ${c.title}`);
       else t.setAttribute('aria-hidden', 'true');
       gauge.append(t);
     });
@@ -455,6 +501,7 @@ async function fillTidy(
   }
   const legend = el('div', { class: 'legend' });
   let dupEntry: HTMLButtonElement | undefined;
+  let oldEntry: HTMLButtonElement | undefined;
   for (const [cat, label] of LEGEND) {
     if (cat === 'active' || counts[cat]) {
       const word = cat === 'duplicate' && counts[cat] !== 1 ? 'duplicates' : label;
@@ -463,6 +510,10 @@ async function fillTidy(
         dupEntry = el('button', { type: 'button', class: `g-${cat}` }, [text]);
         dupEntry.setAttribute('aria-haspopup', 'dialog');
         legend.append(dupEntry);
+      } else if (cat === 'close') {
+        oldEntry = el('button', { type: 'button', class: `g-${cat}` }, [text]);
+        oldEntry.setAttribute('aria-haspopup', 'dialog');
+        legend.append(oldEntry);
       } else {
         legend.append(el('span', { class: `g-${cat}` }, [text]));
       }
@@ -473,6 +524,7 @@ async function fillTidy(
     status.append(`Closed ${closed.length} tab${closed.length === 1 ? '' : 's'}. `);
     const undo = el('button', { class: 'link', type: 'button' }, ['Undo']);
     undo.addEventListener('click', async () => {
+      for (const t of closed) removeTab(undoStack, t);
       await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId, tabs: closed });
       await fillTidy(block, windowId, [], true);
     });
@@ -483,8 +535,10 @@ async function fillTidy(
    */
   const tidyOnly = async (category: TidyCategory) => {
     const r = await send<TidyWindowResponse>({ type: 'tidyWindow', windowId, category });
-    if (r.ok) await fillTidy(block, windowId, r.closed, true);
-    else alertError(r.error);
+    if (r.ok) {
+      pushBatch(undoStack, r.closed);
+      await fillTidy(block, windowId, r.closed, true);
+    } else alertError(r.error);
   };
   if (counts.close) {
     if (closed.length) {
@@ -497,6 +551,7 @@ async function fillTidy(
     status.append(go);
   }
   detachDupPopover(block);
+  detachOldPopover(block);
   block.replaceChildren(gauge, legend, ...(status.childNodes.length ? [status] : []));
   block.hidden = false;
   if (groups.length) {
@@ -508,12 +563,65 @@ async function fillTidy(
       age: fmtAge,
       onClose: async (tabIds: number[]) => {
         const r = await send<CloseTabsResponse>({ type: 'closeTabs', windowId, tabIds });
-        if (r.ok) await fillTidy(block, windowId, r.closed, true);
-        else alertError(r.error);
+        if (r.ok) {
+          pushBatch(undoStack, r.closed);
+          await fillTidy(block, windowId, r.closed, true);
+        } else alertError(r.error);
       },
     };
     if (ticks) attachDupPopover(dup);
     if (dupEntry) attachDupList({ ...dup, button: dupEntry, onCloseAll: () => void tidyOnly('duplicate') });
+  }
+  if (counts.close) {
+    const rows = categories
+      .map((c, i) => ({ ...c, pos: i + 1 }))
+      .filter((c) => c.category === 'close');
+    const old = {
+      block,
+      gauge,
+      rows,
+      now: Date.now(),
+      days,
+      /**
+       * Close one due tab and remember how to put it back
+       */
+      onClose: async (tabId: number): Promise<ReopenTab[]> => {
+        const r = await send<CloseTabsResponse>({ type: 'closeTabs', windowId, tabIds: [tabId] });
+        if (!r.ok) {
+          alertError(r.error);
+          throw new Error(r.error);
+        }
+        if (r.closed[0]) {
+          closedById.set(tabId, r.closed[0]);
+          pushBatch(undoStack, r.closed);
+        }
+        return r.closed;
+      },
+      /**
+       * Reopen one due tab and take it off the undo stack
+       */
+      onUndo: async (tabId: number): Promise<void> => {
+        const t = closedById.get(tabId);
+        if (!t) return;
+        const r = await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId, tabs: [t] });
+        if (!r.ok) {
+          alertError(r.error);
+          throw new Error(r.error);
+        }
+        closedById.delete(tabId);
+        removeTab(undoStack, t);
+      },
+      /**
+       * Refresh the gauge once the chooser closes, then restore focus
+       */
+      onSettle: (selector: string | null) => {
+        void fillTidy(block, windowId).then(() => {
+          if (selector) block.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+        });
+      },
+    };
+    if (ticks) attachOldPopover(old);
+    if (oldEntry) attachOldList({ ...old, button: oldEntry, onCloseAll: () => void tidyOnly('close') });
   }
   if (focus) block.querySelector<HTMLButtonElement>('.tidy-status button')?.focus({ preventScroll: true });
 }

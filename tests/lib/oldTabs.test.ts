@@ -1,0 +1,133 @@
+import { describe, it, expect } from 'vitest';
+import {
+  agoLabel,
+  dayLabel,
+  daysAgo,
+  hintLabel,
+  hostOf,
+  popBatch,
+  pushBatch,
+  removeTab,
+  spanLabel,
+} from '../../src/lib/oldTabs';
+import type { ReopenTab } from '../../src/lib/messages';
+
+const DAY = 86_400_000;
+const NOW = new Date(2026, 11, 8, 12).getTime();
+const tab = (n: number): ReopenTab => ({ url: `https://e.test/${n}`, index: n });
+
+describe('dayLabel', () => {
+  /**
+   * Check a date this year has no year
+   */
+  it('formats day and month', () => {
+    expect(dayLabel(new Date(2026, 10, 4, 9).getTime(), NOW)).toBe('4 Nov');
+  });
+
+  /**
+   * Check a date from another year carries the year
+   */
+  it('adds the year when it differs', () => {
+    expect(dayLabel(new Date(2025, 10, 4, 9).getTime(), NOW)).toBe('4 Nov 2025');
+  });
+});
+
+describe('daysAgo', () => {
+  /**
+   * Check partial days round to the nearest whole day
+   */
+  it('rounds to whole days', () => {
+    expect(daysAgo(NOW - 34 * DAY - 3 * 3_600_000, NOW)).toBe(34);
+    expect(daysAgo(NOW - 34 * DAY - 15 * 3_600_000, NOW)).toBe(35);
+  });
+
+  /**
+   * Check a future timestamp is clamped to zero
+   */
+  it('never goes negative', () => {
+    expect(daysAgo(NOW + DAY, NOW)).toBe(0);
+  });
+});
+
+describe('spanLabel and agoLabel', () => {
+  /**
+   * Check zero, one and many days read naturally
+   */
+  it('words the day counts', () => {
+    expect(spanLabel(0)).toBe('today');
+    expect(spanLabel(1)).toBe('1 day');
+    expect(spanLabel(34)).toBe('34 days');
+    expect(agoLabel(0)).toBe('today');
+    expect(agoLabel(1)).toBe('1 day ago');
+    expect(agoLabel(34)).toBe('34 days ago');
+  });
+});
+
+describe('hostOf', () => {
+  /**
+   * Check www. is dropped and other subdomains are kept
+   */
+  it('strips a leading www.', () => {
+    expect(hostOf('https://www.example.com/a?b=1')).toBe('example.com');
+    expect(hostOf('https://docs.example.com/')).toBe('docs.example.com');
+  });
+
+  /**
+   * Check an unparseable URL gives an empty string
+   */
+  it('returns an empty string for a bad URL', () => {
+    expect(hostOf('not a url')).toBe('');
+    expect(hostOf('')).toBe('');
+  });
+});
+
+describe('hintLabel', () => {
+  /**
+   * Check macOS gets the command key and everything else Ctrl
+   */
+  it('picks the label by platform', () => {
+    expect(hintLabel('MacIntel')).toBe('⌘Z');
+    expect(hintLabel('macOS')).toBe('⌘Z');
+    expect(hintLabel('Win32')).toBe('Ctrl+Z');
+    expect(hintLabel('')).toBe('Ctrl+Z');
+  });
+});
+
+describe('undo stack', () => {
+  /**
+   * Check batches pop newest first and an empty batch is not stored
+   */
+  it('pops the latest batch and ignores empty ones', () => {
+    const stack: ReopenTab[][] = [];
+    pushBatch(stack, [tab(1)]);
+    pushBatch(stack, []);
+    pushBatch(stack, [tab(2), tab(3)]);
+    expect(stack).toHaveLength(2);
+    expect(popBatch(stack)).toEqual([tab(2), tab(3)]);
+    expect(popBatch(stack)).toEqual([tab(1)]);
+    expect(popBatch(stack)).toBeUndefined();
+  });
+
+  /**
+   * Check removing a tab leaves the rest of its batch and drops an emptied batch
+   */
+  it('removes one tab from whichever batch holds it', () => {
+    const a = tab(1);
+    const b = tab(2);
+    const c = tab(3);
+    const stack: ReopenTab[][] = [[a], [b, c]];
+    removeTab(stack, c);
+    expect(stack).toEqual([[a], [b]]);
+    removeTab(stack, a);
+    expect(stack).toEqual([[b]]);
+  });
+
+  /**
+   * Check a tab not on the stack changes nothing
+   */
+  it('ignores a tab it does not hold', () => {
+    const stack: ReopenTab[][] = [[tab(1)]];
+    removeTab(stack, tab(1));
+    expect(stack).toHaveLength(1);
+  });
+});

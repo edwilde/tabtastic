@@ -33,13 +33,13 @@ export interface DupListOptions extends DupShared {
 }
 
 const NS = 'http://www.w3.org/2000/svg';
-const SHUT = 'dup:shut';
+export const SHUT = 'dup:shut';
 const listeners = new WeakMap<HTMLElement, AbortController>();
 
 /**
  * Create an element with a class and optional text
  */
-function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
+export function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
   n.className = cls;
   if (text !== undefined) n.textContent = text;
@@ -49,7 +49,7 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?:
 /**
  * The abort signal for every listener wired to this block
  */
-function signalFor(block: HTMLElement): AbortSignal {
+export function signalFor(block: HTMLElement): AbortSignal {
   let ctl = listeners.get(block);
   if (!ctl) {
     ctl = new AbortController();
@@ -71,14 +71,14 @@ export function detachDupPopover(block: HTMLElement): void {
 /**
  * Close whichever duplicate chooser is open on the block
  */
-function shutOthers(block: HTMLElement): void {
+export function shutOthers(block: HTMLElement): void {
   block.dispatchEvent(new Event(SHUT));
 }
 
 /**
  * Grow the page so a popover hanging below the fold can be scrolled to
  */
-function fitBody(pop: HTMLElement): void {
+export function fitBody(pop: HTMLElement): void {
   const bottom = pop.getBoundingClientRect().bottom + window.scrollY + 12;
   if (bottom > document.documentElement.scrollHeight) document.body.style.minHeight = `${bottom}px`;
 }
@@ -120,7 +120,7 @@ function copiesOf(group: number[], o: DupShared): GaugeCopy[] {
 /**
  * Whether a Close button is hovered or has keyboard focus
  */
-function engaged(b: HTMLButtonElement): boolean {
+export function engaged(b: HTMLButtonElement): boolean {
   return b.matches(':hover') || b.matches(':focus-visible');
 }
 
@@ -238,7 +238,7 @@ export function attachDupPopover(o: DupPopoverOptions): void {
   o.gauge.addEventListener('pointerover', (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>('button[data-id]');
     if (!b || open?.pinned || open?.id === Number(b.dataset.id)) return;
-    if (o.block.classList.contains('dup-list-open')) return;
+    if (o.block.classList.contains('dup-list-open') || o.block.classList.contains('old-list-open')) return;
     show(Number(b.dataset.id), false, false);
   }, { signal });
   o.block.addEventListener('pointerleave', () => { if (open && !open.pinned) shut(); }, { signal });
