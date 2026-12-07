@@ -101,3 +101,11 @@ export function remapClosed(
   }
   return pairs;
 }
+
+/**
+ * Remove a specific batch from the stack by identity, wherever it now sits
+ */
+export function removeBatch(stack: ReopenTab[][], batch: ReopenTab[]): void {
+  const at = stack.lastIndexOf(batch);
+  if (at !== -1) stack.splice(at, 1);
+}

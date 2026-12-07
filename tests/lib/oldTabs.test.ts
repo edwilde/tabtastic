@@ -8,6 +8,7 @@ import {
   popBatch,
   pushBatch,
   remapClosed,
+  removeBatch,
   removeTab,
   spanLabel,
 } from '../../src/lib/oldTabs';
@@ -155,5 +156,29 @@ describe('remapClosed', () => {
     const closed = new Map([[10, a]]);
     expect(remapClosed(closed, [a], [null])).toEqual([]);
     expect(closed.size).toBe(1);
+  });
+});
+
+describe('removeBatch', () => {
+  /**
+   * Check the named batch goes even when a newer batch was pushed after it
+   */
+  it('removes the given batch, not the top one', () => {
+    const first = [tab(1)];
+    const newer = [tab(2)];
+    const stack: ReopenTab[][] = [first];
+    stack.push(newer);
+    removeBatch(stack, first);
+    expect(stack).toEqual([newer]);
+    expect(stack[0]).toBe(newer);
+  });
+
+  /**
+   * Check a batch that is not on the stack changes nothing
+   */
+  it('ignores a batch it does not hold', () => {
+    const stack: ReopenTab[][] = [[tab(1)]];
+    removeBatch(stack, [tab(1)]);
+    expect(stack).toHaveLength(1);
   });
 });

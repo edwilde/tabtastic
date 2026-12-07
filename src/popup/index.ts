@@ -24,7 +24,7 @@ import {
   undoHint,
 } from './oldPopover';
 import { DEFAULT_SETTINGS } from '../lib/settings';
-import { pushBatch, remapClosed, removeTab } from '../lib/oldTabs';
+import { pushBatch, remapClosed, removeBatch, removeTab } from '../lib/oldTabs';
 import type { Project, Snapshot, RestoreFailure } from '../lib/types';
 
 function send<T>(msg: unknown): Promise<T> {
@@ -444,7 +444,7 @@ async function undoLast(): Promise<void> {
       alertError(r?.error ?? 'Could not reopen tabs');
       return;
     }
-    undoStack.pop();
+    removeBatch(undoStack, batch);
     const pairs = remapClosed(closedById, batch, r.ids);
     if (oldDialogOpen(ctx.block)) {
       markOldDirty(ctx.block);
