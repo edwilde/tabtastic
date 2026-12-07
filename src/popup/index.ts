@@ -408,7 +408,7 @@ const GAUGE_TICK_LIMIT = 60;
 const LEGEND: [TidyCategory, string][] = [
   ['active', 'active'],
   ['asleep', 'asleep'],
-  ['close', 'due to close'],
+  ['close', 'old'],
   ['duplicate', 'duplicate'],
 ];
 
@@ -531,11 +531,11 @@ async function fillTidy(
   const inGroup = new Set(groups.flat());
   if (counts.close && staleDays === undefined) {
     staleDays = await send<GetSettingsResponse>({ type: 'getSettings' })
-      .then((r) => (r?.ok ? r.settings.staleCloseDays : DEFAULT_SETTINGS.staleCloseDays))
-      .catch(() => DEFAULT_SETTINGS.staleCloseDays);
+      .then((r) => (r?.ok ? r.settings.staleListEnabled ? r.settings.staleListDays : r.settings.staleCloseDays : DEFAULT_SETTINGS.staleListDays))
+      .catch(() => DEFAULT_SETTINGS.staleListDays);
     if (gen !== fillGen) return;
   }
-  const days = staleDays ?? DEFAULT_SETTINGS.staleCloseDays;
+  const days = staleDays ?? DEFAULT_SETTINGS.staleListDays;
   tidyCtx = { block, windowId };
   if (ticks && (groups.length || counts.close)) {
     gauge.setAttribute('role', 'group');
@@ -552,7 +552,7 @@ async function fillTidy(
         : el('i', { class: `g-${c.category}` });
       t.dataset.id = String(c.id);
       if (dup) t.setAttribute('aria-label', `Duplicate, tab ${i + 1}: ${c.title}`);
-      else if (due) t.setAttribute('aria-label', `Due to close, tab ${i + 1}: ${c.title}`);
+      else if (due) t.setAttribute('aria-label', `Old tab ${i + 1}: ${c.title}`);
       else t.setAttribute('aria-hidden', 'true');
       gauge.append(t);
     });
@@ -629,7 +629,7 @@ async function fillTidy(
       sep.setAttribute('aria-hidden', 'true');
       status.append(sep);
     }
-    const go = el('button', { class: 'link', type: 'button' }, [`Close ${counts.close} due to close`]);
+    const go = el('button', { class: 'link', type: 'button' }, [`Close ${counts.close} old`]);
     go.addEventListener('click', () => void tidyOnly('close'));
     status.append(go);
   }

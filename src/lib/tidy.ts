@@ -43,6 +43,8 @@ type StaleSettings = Pick<
 const DRAFT_WORDS = /\b(draft|compose|checkout|unsaved)\b/i;
 const EDIT_PATH = /\/(edit|compose)([/?#]|$)/i;
 
+type ListSettings = StaleSettings & Pick<SettingsState, 'staleListEnabled' | 'staleListDays'>;
+
 /**
  * Whether a tab must never be slept or closed automatically
  */
@@ -155,16 +157,22 @@ export function staleIds(
 }
 
 /**
- * Categorise every tab in a window for the popup gauge and list what Tidy would close
+ * Categorise every tab in a window for the popup gauge and list what Tidy would close, including old tabs past the list threshold
  */
 export function summarise(
   tabs: TabLite[],
   now: number,
-  s: StaleSettings,
+  s: ListSettings,
   inScope: boolean,
 ): TidySummary {
   const dups = new Set(duplicateIds(tabs));
   const closing = new Set(inScope ? staleIds(tabs, now, s).close : []);
+  if (inScope && s.staleListEnabled) {
+    for (const tab of tabs) {
+      if (tab.lastAccessed === undefined || isProtected(tab)) continue;
+      if (now - tab.lastAccessed >= s.staleListDays * DAY_MS) closing.add(tab.id);
+    }
+  }
   const counts: Record<TidyCategory, number> = { active: 0, asleep: 0, close: 0, duplicate: 0 };
   const categories = tabs.map((tab) => {
     let category: TidyCategory = 'active';

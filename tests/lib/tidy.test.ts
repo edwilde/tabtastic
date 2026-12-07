@@ -32,7 +32,8 @@ function tab(id: number, over: Partial<TabLite> = {}): TabLite {
   };
 }
 
-const ON = { staleSleepEnabled: true, staleSleepDays: 3, staleCloseEnabled: true, staleCloseDays: 14 };
+const ON = { staleSleepEnabled: true, staleSleepDays: 3, staleCloseEnabled: true, staleCloseDays: 14,
+  staleListEnabled: false, staleListDays: 14 };
 
 describe('isProtected', () => {
   /**
@@ -341,5 +342,69 @@ describe('withCarriedAges', () => {
   it('drops the carried age once the tab is used again', () => {
     const got = withCarriedAges([tab(1, { lastAccessed: NOW + 5 })], { 1: { was: NOW - 20 * DAY_MS, at: NOW } });
     expect(got[0]?.lastAccessed).toBe(NOW + 5);
+  });
+});
+
+const LIST_ONLY = { ...ON, staleCloseEnabled: false, staleListEnabled: true, staleListDays: 7 };
+
+describe('old tabs listed by the list threshold', () => {
+  /**
+   * Check a tab past the list threshold is old with auto-close off
+   */
+  it('marks a tab old by the list threshold with auto-close off', () => {
+    const got = summarise([tab(1, { lastAccessed: NOW - 8 * DAY_MS }), tab(2, { lastAccessed: NOW - 6 * DAY_MS })], NOW, LIST_ONLY, true);
+    expect(got.categories.map((c) => c.category)).toEqual(['close', 'active']);
+    expect(got.closeIds).toEqual([1]);
+  });
+
+  /**
+   * Check the sweep closes nothing when only listing is on
+   */
+  it('staleIds closes nothing when only listing is on', () => {
+    const tabs = [tab(1, { lastAccessed: NOW - 30 * DAY_MS })];
+    expect(staleIds(tabs, NOW, LIST_ONLY).close).toEqual([]);
+  });
+
+  /**
+   * Check protected tabs are never listed as old
+   */
+  it('does not list protected tabs', () => {
+    const old = NOW - 30 * DAY_MS;
+    const got = summarise([tab(1, { lastAccessed: old, pinned: true }), tab(2, { lastAccessed: old, title: 'Draft notes' })], NOW, LIST_ONLY, true);
+    expect(got.counts.close).toBe(0);
+  });
+
+  /**
+   * Check tabs in an out-of-scope window are never listed as old
+   */
+  it('does not list tabs out of scope', () => {
+    const got = summarise([tab(1, { lastAccessed: NOW - 30 * DAY_MS })], NOW, LIST_ONLY, false);
+    expect(got.counts.close).toBe(0);
+  });
+
+  /**
+   * Check listing off leaves a tab idle past the list days as active
+   */
+  it('does not list when listing is off', () => {
+    const got = summarise([tab(1, { lastAccessed: NOW - 30 * DAY_MS })], NOW, { ...LIST_ONLY, staleListEnabled: false }, true);
+    expect(got.counts.close).toBe(0);
+  });
+
+  /**
+   * Check a tab past the auto-close threshold is old even when below the list threshold
+   */
+  it('lists a tab past the auto-close threshold when listing is off', () => {
+    const got = summarise([tab(1, { lastAccessed: NOW - 20 * DAY_MS })], NOW, { ...ON, staleListEnabled: false }, true);
+    expect(got.counts.close).toBe(1);
+  });
+
+  /**
+   * Check a duplicate stays a duplicate rather than old
+   */
+  it('duplicates win over old', () => {
+    const old = NOW - 30 * DAY_MS;
+    const got = summarise([tab(1, { url: 'https://example.com/x', lastAccessed: old }), tab(2, { url: 'https://example.com/x', lastAccessed: old })], NOW, LIST_ONLY, true);
+    expect(got.counts.duplicate).toBe(1);
+    expect(got.counts.close).toBe(1);
   });
 });

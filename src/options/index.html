@@ -35,11 +35,19 @@
           </span>
         </label>
         <label class="settings-row">
+          <input type="checkbox" id="staleListEnabled" />
+          <span class="settings-label">
+            <span class="settings-label-title">List tabs unused for <input class="inline-num" type="number" id="staleListDays" min="1" max="365" aria-label="List after days" /> days in the popup</span>
+            <span class="settings-label-caption">Old tabs show in the popup for you to close. Nothing closes by itself.</span>
+          </span>
+        </label>
+        <label class="settings-row">
           <input type="checkbox" id="staleCloseEnabled" />
           <span class="settings-label">
-            <span class="settings-label-title">Close tabs unused for <input class="inline-num" type="number" id="staleCloseDays" min="1" max="365" aria-label="Close after days" /> days</span>
+            <span class="settings-label-title">Close tabs unused for <input class="inline-num" type="number" id="staleCloseDays" min="1" max="365" aria-label="Close after days" /> days automatically</span>
             <span class="settings-label-caption">Pinned, playing and draft-looking tabs are never closed.</span>
             <span class="settings-error" id="staleError" role="alert" hidden></span>
+            <span class="settings-label-caption" id="staleHint" hidden>Tabs will close before you see them listed.</span>
           </span>
         </label>
         <div class="settings-row settings-row--plain">

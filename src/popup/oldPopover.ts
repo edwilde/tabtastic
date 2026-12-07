@@ -1,6 +1,6 @@
-// Tabs due to close for the window gauge. Hovering or clicking a due tick opens
-// a single-tab popover; the "N due to close" legend entry opens a list of every
-// due tab. Each Close turns into Undo in place.
+// Old tabs for the window gauge. Hovering or clicking an old tick opens
+// a single-tab popover; the "N old" legend entry opens a list of every
+// old tab. Each Close turns into Undo in place.
 
 import type { ReopenTab } from '../lib/messages';
 import { agoLabel, dayLabel, daysAgo, hintLabel, hostOf, spanLabel } from '../lib/oldTabs';
@@ -191,7 +191,7 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
       t.disabled = st !== 'open';
       t.setAttribute(
         'aria-label',
-        st === 'open' ? `Due to close, tab ${r.pos}: ${r.title}` : `Closed, tab ${r.pos}: ${r.title}`,
+        st === 'open' ? `Old tab ${r.pos}: ${r.title}` : `Closed, tab ${r.pos}: ${r.title}`,
       );
     }
     if (st === 'open') {
@@ -205,8 +205,8 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
     } else {
       b.className = 'dup-close old-act old-spent';
       b.disabled = true;
-      b.replaceChildren('Gone');
-      view.note.textContent = 'This tab is already closed';
+      b.replaceChildren('Already closed');
+      view.note.textContent = 'Closed elsewhere, nothing to undo';
     }
   };
 
@@ -326,7 +326,7 @@ export function attachOldPopover(o: OldPopoverOptions): void {
 
     const pop = make('div', 'dup-pop old-pop');
     pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', `Tab ${r.pos} is due to close: ${r.title}`);
+    pop.setAttribute('aria-label', `Old tab ${r.pos}: ${r.title}`);
     pop.style.left = `${left}px`;
     pop.style.top = `${gb + 21}px`;
     pop.style.width = `${w}px`;
@@ -423,7 +423,7 @@ export function attachOldList(o: OldListOptions): void {
     pop = make('div', 'dup-pop dup-list old-list');
     pop.id = 'old-list';
     pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', 'Tabs due to close');
+    pop.setAttribute('aria-label', 'Old tabs');
     pop.style.left = '16px';
     pop.style.top = `${bb.bottom - br.top + 10}px`;
     pop.style.width = `${br.width - 32}px`;

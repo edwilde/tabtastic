@@ -355,6 +355,9 @@ function byId<T extends HTMLElement>(id: string): T {
 }
 const sleepOn = byId<HTMLInputElement>('staleSleepEnabled');
 const sleepDays = byId<HTMLInputElement>('staleSleepDays');
+const listOn = byId<HTMLInputElement>('staleListEnabled');
+const listDays = byId<HTMLInputElement>('staleListDays');
+const staleHint = byId<HTMLElement>('staleHint');
 const closeOn = byId<HTMLInputElement>('staleCloseEnabled');
 const closeDays = byId<HTMLInputElement>('staleCloseDays');
 const scope = byId<HTMLSelectElement>('staleScope');
@@ -366,9 +369,12 @@ send<GetSettingsResponse>({ type: 'getSettings' }).then((r) => {
   autoIdentifyCheckbox.checked = s.autoIdentify;
   sleepOn.checked = s.staleSleepEnabled;
   sleepDays.value = String(s.staleSleepDays);
+  listOn.checked = s.staleListEnabled;
+  listDays.value = String(s.staleListDays);
   closeOn.checked = s.staleCloseEnabled;
   closeDays.value = String(s.staleCloseDays);
   scope.value = s.staleScope;
+  updateHint();
   dupRadios.forEach((radio) => (radio.checked = radio.value === s.duplicateMode));
 });
 
@@ -381,17 +387,29 @@ function dayCount(input: HTMLInputElement): number | null {
 }
 
 /**
+ * Show the hint when auto-close would close tabs before the list threshold is reached
+ */
+function updateHint(): void {
+  const list = dayCount(listDays);
+  const close = dayCount(closeDays);
+  staleHint.hidden = !(closeOn.checked && list !== null && close !== null && close <= list);
+}
+
+/**
  * Save the tidying settings, leaving out any day count that is invalid
  */
 function saveTidying(): void {
   const sleep = dayCount(sleepDays);
   const close = dayCount(closeDays);
+  const list = dayCount(listDays);
   let error = '';
   if (sleepOn.checked && sleep === null) error = 'Sleep needs a whole number of days, 1 or more.';
+  else if (listOn.checked && list === null) error = 'Listing needs a whole number of days, 1 or more.';
   else if (closeOn.checked && close === null) error = 'Close needs a whole number of days, 1 or more.';
   else if (sleepOn.checked && closeOn.checked && close !== null && sleep !== null && close <= sleep) {
     error = `Close needs to come after sleep: more than ${sleep} days.`;
   }
+  updateHint();
   staleError.textContent = error;
   staleError.hidden = !error;
   closeDays.setAttribute('aria-invalid', String(Boolean(error)));
@@ -400,15 +418,17 @@ function saveTidying(): void {
   };
   if (!error) {
     patch.staleSleepEnabled = sleepOn.checked;
+    patch.staleListEnabled = listOn.checked;
     patch.staleCloseEnabled = closeOn.checked;
+    if (list !== null) patch.staleListDays = list;
     if (sleep !== null) patch.staleSleepDays = sleep;
     if (close !== null) patch.staleCloseDays = close;
   }
   void send<SetSettingsResponse>({ type: 'setSettings', patch });
 }
 
-for (const input of [sleepOn, closeOn, scope]) input.addEventListener('change', saveTidying);
-for (const input of [sleepDays, closeDays]) input.addEventListener('change', saveTidying);
+for (const input of [sleepOn, listOn, closeOn, scope]) input.addEventListener('change', saveTidying);
+for (const input of [sleepDays, listDays, closeDays]) input.addEventListener('change', saveTidying);
 dupRadios.forEach((radio) =>
   radio.addEventListener('change', () => {
     void send<SetSettingsResponse>({
