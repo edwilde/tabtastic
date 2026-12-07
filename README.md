@@ -14,7 +14,7 @@ Save and restore your Chrome project windows — tab groups, colors, names, and 
 - **Time Machine auto-save.** A 4-slot rolling backup (last hour, last day, last week, last month) per project, so you can always roll back to a recent good state if Chrome loses your groups.
 - **Named snapshots.** Save explicit "clean baselines" you can return to whenever the window has accumulated cruft.
 - **One-click restore.** Open a fresh window with all groups, colors, and tab order rebuilt exactly as saved.
-- **Tidy the window.** The popup shows a gauge of the window's tabs: active, asleep, due to close and duplicate. Click a striped duplicate tick to see every copy of that page joined on the gauge, and close whichever one you like. Click "N duplicates" under the gauge to list every duplicated page at any window size, with **Close all** to keep one copy of each. Tabs due to close have their own button. Every close can be undone.
+- **Tidy the window.** The popup shows a gauge of the window's tabs: active, asleep, due to close and duplicate. Click a striped duplicate tick to see every copy of that page joined on the gauge, and close whichever one you like. Click "N duplicates" under the gauge to list every duplicated page at any window size, with **Close all** to keep one copy of each. Hover an amber tick, or click "N due to close", to see each tab due to close with when it was last used and opened, and close it from there. Every close can be undone in place, or with Cmd/Ctrl+Z while the popup is open.
 - **Stale tab sleep and close (opt-in).** On the options page, set tabs to sleep after X days unused and close after Y days, in project windows or all windows. Pinned, playing and draft-looking tabs are never touched. Duplicates can also be closed by the hourly sweep.
 - **Local-only by default.** Everything stored in `chrome.storage.local`. Optional JSON export/import for backups across machines.
 
@@ -59,7 +59,7 @@ Then in `chrome://extensions`, **Load unpacked** and select the `dist/` folder.
 2. **Auto-save runs in the background.** Any time you add/remove a tab, change a group, or switch focus away from the window, Tabtastic! takes a fresh snapshot ~30 seconds later. The popup shows you the rolling auto-saves: hour / day / week / month.
 3. **Save a "clean baseline".** When the window is in a tidy, minimal state, click **+ Save Named Snapshot** and give it a label like "clean baseline". Named snapshots are kept until you delete them.
 4. **Restore when Chrome loses your groups.** Click the icon, find the snapshot you want, hit **Restore**. A fresh window opens with the exact saved state.
-5. **Tidy up.** The gauge under the window details shows how many tabs are asleep, due to close or duplicated. Click **N duplicates**, then **Close all**, or **Close N due to close**, and **Undo** straight after if needed. Turn on stale tab sleeping and closing under **Tidying** on the options page.
+5. **Tidy up.** The gauge under the window details shows how many tabs are asleep, due to close or duplicated. Click **N duplicates** or **N due to close** to list them and close one at a time or all at once, and **Undo** (or Cmd/Ctrl+Z) straight after if needed. Turn on stale tab sleeping and closing under **Tidying** on the options page.
 6. **Manage everything.** The gear icon in the popup opens the all-projects manager (rename, delete, export, import).
 
 ---
