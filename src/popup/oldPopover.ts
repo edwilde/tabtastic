@@ -4,7 +4,7 @@
 
 import type { ReopenTab } from '../lib/messages';
 import { agoLabel, dayLabel, daysAgo, hintLabel, hostOf, spanLabel } from '../lib/oldTabs';
-import { SHUT, engaged, fitBody, make, shutOthers } from './dupPopover';
+import { SHUT, engaged, fitBody, make, shutOthers, withIcon } from './dupPopover';
 
 export interface OldTab {
   id: number;
@@ -353,7 +353,9 @@ export function attachOldPopover(o: OldPopoverOptions): void {
         if (open) open.id = to;
       },
     });
-    pop.append(arrow, title, make('div', 'old-sub', subLine(r)), dates, note, act);
+    const head = make('div', 'old-head');
+    head.append(title, make('div', 'old-sub', subLine(r)));
+    pop.append(arrow, withIcon(head, r.url), dates, note, act);
     layer.append(svg, pop);
     o.block.append(layer);
     fitBody(pop);
@@ -472,7 +474,7 @@ export function attachOldList(o: OldListOptions): void {
       note.textContent = idle;
       main.append(title, make('div', 'old-sub', subLine(r)), note);
       const act = makeAction(o, r, { title, note, idle, changed: syncAll });
-      row.append(main, act);
+      row.append(withIcon(main, r.url), act);
       /**
        * Outline this row's tick while the row is hovered or keyboard-focused
        */

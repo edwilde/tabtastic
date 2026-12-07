@@ -835,3 +835,23 @@ button.old-spent:disabled {
   border-color: var(--border);
   color: var(--muted);
 }
+
+/* Page favicons beside titles */
+.fav-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.fav-row > :last-child { min-width: 0; flex: 1; }
+img.fav {
+  flex: none;
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+.old-pop > .old-dates,
+.old-pop > .old-note,
+.old-pop > .old-act { margin-left: 24px; }
+.old-row > .fav-row { flex: 1; }

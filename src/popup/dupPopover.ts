@@ -3,6 +3,7 @@
 // "N duplicates" legend entry opens a list of every duplicated page. Both offer
 // a Close button per copy.
 
+import { faviconUrl } from '../lib/favicon';
 import type { TidyCategory } from '../lib/tidy';
 
 export interface GaugeCopy {
@@ -10,6 +11,7 @@ export interface GaugeCopy {
   /** 1-based position of the tab in its window */
   pos: number;
   title: string;
+  url?: string;
   category: TidyCategory;
   lastAccessed?: number;
 }
@@ -44,6 +46,21 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string,
   n.className = cls;
   if (text !== undefined) n.textContent = text;
   return n;
+}
+
+/**
+ * Put the page's favicon before a title element, returning the pair
+ */
+export function withIcon(title: HTMLElement, url = ''): HTMLElement {
+  const img = make('img', 'fav');
+  img.src = faviconUrl(chrome.runtime.getURL('/'), url);
+  img.alt = '';
+  img.width = 16;
+  img.height = 16;
+  img.decoding = 'async';
+  const row = make('div', 'fav-row');
+  row.append(img, title);
+  return row;
 }
 
 /**
@@ -222,7 +239,7 @@ export function attachDupPopover(o: DupPopoverOptions): void {
       mark(c.id, on && engaged(b));
       slide(on ? c : null);
     });
-    pop.append(arrow, make('div', 'dup-title', current.title), acts);
+    pop.append(arrow, withIcon(make('div', 'dup-title', current.title), current.url), acts);
     layer.append(svg, pop);
     o.block.append(layer);
     slide(null);
@@ -323,7 +340,7 @@ export function attachDupList(o: DupListOptions): void {
       if (!copies.length) continue;
       const page = make('div', 'dup-page');
       page.append(
-        make('div', 'dup-title', copies[0]!.title),
+        withIcon(make('div', 'dup-title', copies[0]!.title), copies[0]!.url),
         copyRows(copies, o, (c, on, b) => {
           const t = tick(c.id);
           if (!t) return;
