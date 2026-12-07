@@ -13,6 +13,7 @@ import {
   type TidyCategory,
   type TidySummary,
 } from '../lib/tidy';
+import { openedFrom, openedKey, pendingKey } from '../lib/opened';
 import type { ReopenTab } from '../lib/messages';
 import type { SettingsState } from '../lib/settings';
 
@@ -32,20 +33,24 @@ async function carriedAges(): Promise<Record<number, CarriedAge>> {
  */
 async function tabsFor(windowId: number): Promise<TabLite[]> {
   const tabs = await chrome.tabs.query({ windowId });
-  const live = tabs
-    .filter((t): t is chrome.tabs.Tab & { id: number } => t.id !== undefined)
-    .map((t) => ({
-      id: t.id,
-      index: t.index,
-      url: t.url || t.pendingUrl || '',
-      title: t.title ?? '',
-      pinned: t.pinned,
-      audible: t.audible ?? false,
-      active: t.active,
-      discarded: t.discarded,
-      groupId: t.groupId,
-      lastAccessed: t.lastAccessed,
-    }));
+  const withIds = tabs.filter((t): t is chrome.tabs.Tab & { id: number } => t.id !== undefined);
+  const opened = openedFrom(
+    await chrome.storage.session.get(withIds.map((t) => openedKey(t.id))),
+    withIds.map((t) => t.id),
+  );
+  const live = withIds.map((t) => ({
+    id: t.id,
+    index: t.index,
+    url: t.url || t.pendingUrl || '',
+    title: t.title ?? '',
+    pinned: t.pinned,
+    audible: t.audible ?? false,
+    active: t.active,
+    discarded: t.discarded,
+    groupId: t.groupId,
+    lastAccessed: t.lastAccessed,
+    openedAt: opened[t.id],
+  }));
   return withCarriedAges(live, await carriedAges());
 }
 
@@ -77,6 +82,7 @@ export async function closeTabsIn(windowId: number, tabIds: number[], tabs?: Tab
     url: t.url,
     index: t.index,
     lastAccessed: t.lastAccessed,
+    openedAt: t.openedAt,
     groupId: t.groupId,
     discarded: t.discarded,
   }));
@@ -100,7 +106,10 @@ export async function reopenTabs(windowId: number, tabs: ReopenTab[]): Promise<v
   const open = new Set((await chrome.tabs.query({})).map((t) => t.id));
   for (const id of Object.keys(ages)) if (!open.has(Number(id))) delete ages[Number(id)];
   for (const t of [...tabs].sort((a, b) => a.index - b.index)) {
+    const pending = pendingKey(t.url);
+    await chrome.storage.session.set({ [pending]: t.openedAt ?? -1 });
     const made = await chrome.tabs.create({ windowId, url: t.url, index: t.index, active: false });
+    await chrome.storage.session.remove(pending);
     if (made.id === undefined) continue;
     if (t.groupId !== undefined && t.groupId !== -1) {
       await chrome.tabs.group({ groupId: t.groupId, tabIds: made.id }).catch(() => undefined);
@@ -108,6 +117,7 @@ export async function reopenTabs(windowId: number, tabs: ReopenTab[]): Promise<v
     const slept = t.discarded ? await chrome.tabs.discard(made.id).catch(() => undefined) : undefined;
     const id = slept?.id ?? made.id;
     const now = (await chrome.tabs.get(id).catch(() => made)).lastAccessed;
+    if (t.openedAt !== undefined) await chrome.storage.session.set({ [openedKey(id)]: t.openedAt });
     if (t.lastAccessed !== undefined && now !== undefined) ages[id] = { was: t.lastAccessed, at: now };
   }
   await chrome.storage.session.set({ [AGES_KEY]: ages });

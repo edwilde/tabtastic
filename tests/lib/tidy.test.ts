@@ -254,7 +254,24 @@ describe('summarise', () => {
    */
   it('carries title and last use for each tab', () => {
     const got = summarise([tab(7, { title: 'Seven', lastAccessed: NOW - 5 })], NOW, ON, true);
-    expect(got.categories).toEqual([{ id: 7, category: 'active', title: 'Seven', lastAccessed: NOW - 5 }]);
+    expect(got.categories).toEqual([
+      {
+        id: 7,
+        category: 'active',
+        title: 'Seven',
+        url: 'https://example.com/page-7',
+        lastAccessed: NOW - 5,
+        openedAt: undefined,
+      },
+    ]);
+  });
+
+  /**
+   * Check each tab carries its url and opened time through to the summary
+   */
+  it('passes openedAt and url through', () => {
+    const got = summarise([tab(8, { url: 'https://example.com/x', openedAt: NOW - 9 })], NOW, ON, true);
+    expect(got.categories[0]).toMatchObject({ url: 'https://example.com/x', openedAt: NOW - 9 });
   });
 
   /**

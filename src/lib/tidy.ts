@@ -15,12 +15,20 @@ export interface TabLite {
   discarded: boolean;
   groupId: number;
   lastAccessed?: number;
+  openedAt?: number;
 }
 
 export type TidyCategory = 'active' | 'asleep' | 'close' | 'duplicate';
 
 export interface TidySummary {
-  categories: { id: number; category: TidyCategory; title: string; lastAccessed?: number }[];
+  categories: {
+    id: number;
+    category: TidyCategory;
+    title: string;
+    url: string;
+    lastAccessed?: number;
+    openedAt?: number;
+  }[];
   counts: Record<TidyCategory, number>;
   closeIds: number[];
   /** Ids of every copy of each duplicated page, in tab order */
@@ -164,7 +172,14 @@ export function summarise(
     else if (closing.has(tab.id)) category = 'close';
     else if (tab.discarded) category = 'asleep';
     counts[category]++;
-    return { id: tab.id, category, title: tab.title, lastAccessed: tab.lastAccessed };
+    return {
+      id: tab.id,
+      category,
+      title: tab.title,
+      url: tab.url,
+      lastAccessed: tab.lastAccessed,
+      openedAt: tab.openedAt,
+    };
   });
   const closeIds = categories
     .filter((c) => c.category === 'duplicate' || c.category === 'close')

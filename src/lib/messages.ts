@@ -100,6 +100,7 @@ export type ReopenTab = {
   url: string;
   index: number;
   lastAccessed?: number;
+  openedAt?: number;
   groupId?: number;
   discarded?: boolean;
 };
