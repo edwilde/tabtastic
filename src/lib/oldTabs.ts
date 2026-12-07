@@ -109,3 +109,19 @@ export function removeBatch(stack: ReopenTab[][], batch: ReopenTab[]): void {
   const at = stack.lastIndexOf(batch);
   if (at !== -1) stack.splice(at, 1);
 }
+
+/**
+ * Take a batch off the stack, returning where it sat or -1 when it was not there
+ */
+export function takeBatch(stack: ReopenTab[][], batch: ReopenTab[]): number {
+  const at = stack.lastIndexOf(batch);
+  if (at !== -1) stack.splice(at, 1);
+  return at;
+}
+
+/**
+ * Put a taken batch back at its old position, or at the end when the stack has shrunk
+ */
+export function restoreBatch(stack: ReopenTab[][], batch: ReopenTab[], at: number): void {
+  stack.splice(at, 0, batch);
+}

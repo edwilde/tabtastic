@@ -24,7 +24,7 @@ import {
   undoHint,
 } from './oldPopover';
 import { DEFAULT_SETTINGS } from '../lib/settings';
-import { pushBatch, remapClosed, removeBatch, removeTab } from '../lib/oldTabs';
+import { pushBatch, remapClosed, removeTab, restoreBatch, takeBatch } from '../lib/oldTabs';
 import type { Project, Snapshot, RestoreFailure } from '../lib/types';
 
 function send<T>(msg: unknown): Promise<T> {
@@ -438,23 +438,58 @@ async function undoLast(): Promise<void> {
   const batch = undoStack[undoStack.length - 1];
   if (!ctx || !batch || undoing) return;
   undoing = true;
+  const at = takeBatch(undoStack, batch);
+  const held = new Map([...closedById].filter(([, t]) => batch.includes(t)));
+  for (const id of held.keys()) closedById.delete(id);
+  /**
+   * Put the claimed entries back after a failed reopen
+   */
+  const giveBack = (): void => {
+    restoreBatch(undoStack, batch, at);
+    for (const [id, t] of held) closedById.set(id, t);
+  };
   try {
-    const r = await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId: ctx.windowId, tabs: batch });
+    let r: ReopenTabsResponse;
+    try {
+      r = await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId: ctx.windowId, tabs: batch });
+    } catch (e) {
+      giveBack();
+      alertError((e as Error).message);
+      return;
+    }
     if (!r?.ok) {
+      giveBack();
       alertError(r?.error ?? 'Could not reopen tabs');
       return;
     }
-    removeBatch(undoStack, batch);
-    const pairs = remapClosed(closedById, batch, r.ids);
+    const pairs = remapClosed(held, batch, r.ids);
     if (oldDialogOpen(ctx.block)) {
       markOldDirty(ctx.block);
+      ctx.block.querySelector('.tidy-status')?.remove();
       for (const { from, to } of pairs) remapOldRow(ctx.block, from, to);
     } else {
+      const active = document.activeElement;
+      const refocus = !active || active === document.body || ctx.block.contains(active);
       await fillTidy(ctx.block, ctx.windowId);
+      if (refocus) focusGauge(ctx.block);
     }
   } finally {
     undoing = false;
   }
+}
+
+/**
+ * Focus the legend entry, else a gauge tick, else the gauge itself
+ */
+function focusGauge(block: HTMLElement): void {
+  const target = block.querySelector<HTMLElement>('.legend button, .gauge button');
+  if (target) {
+    target.focus({ preventScroll: true });
+    return;
+  }
+  const gauge = block.querySelector<HTMLElement>('.gauge');
+  gauge?.setAttribute('tabindex', '-1');
+  gauge?.focus({ preventScroll: true });
 }
 
 document.addEventListener('keydown', (e) => {
@@ -555,8 +590,25 @@ async function fillTidy(
     status.append(`Closed ${closed.length} tab${closed.length === 1 ? '' : 's'}. `);
     const undo = el('button', { class: 'link', type: 'button' }, ['Undo']);
     undo.addEventListener('click', async () => {
-      for (const t of closed) removeTab(undoStack, t);
-      await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId, tabs: closed });
+      if (undoing) return;
+      if (undoStack.includes(closed)) {
+        undoing = true;
+        const at = takeBatch(undoStack, closed);
+        try {
+          const r = await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId, tabs: closed });
+          if (!r?.ok) {
+            restoreBatch(undoStack, closed, at);
+            alertError(r?.error ?? 'Could not reopen tabs');
+            return;
+          }
+        } catch (e) {
+          restoreBatch(undoStack, closed, at);
+          alertError((e as Error).message);
+          return;
+        } finally {
+          undoing = false;
+        }
+      }
       await fillTidy(block, windowId, [], true);
     });
     status.append(undo);
@@ -634,14 +686,31 @@ async function fillTidy(
       onUndo: async (tabId: number): Promise<number | null> => {
         const t = closedById.get(tabId);
         if (!t) return null;
-        const r = await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId, tabs: [t] });
-        if (!r.ok) {
-          alertError(r.error);
-          throw new Error(r.error);
-        }
+        if (undoing) throw new Error('An undo is already running');
+        undoing = true;
         closedById.delete(tabId);
         removeTab(undoStack, t);
-        return r.ids[0] ?? null;
+        /**
+         * Put the claimed entry back after a failed reopen
+         */
+        const giveBack = (): void => {
+          closedById.set(tabId, t);
+          pushBatch(undoStack, [t]);
+        };
+        try {
+          const r = await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId, tabs: [t] });
+          if (!r?.ok) {
+            giveBack();
+            alertError(r?.error ?? 'Could not reopen tabs');
+            throw new Error(r?.error ?? 'Could not reopen tabs');
+          }
+          return r.ids[0] ?? null;
+        } catch (e) {
+          if (closedById.get(tabId) !== t) giveBack();
+          throw e;
+        } finally {
+          undoing = false;
+        }
       },
       /**
        * Refresh the gauge once the chooser closes, then restore focus

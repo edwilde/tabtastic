@@ -9,6 +9,8 @@ import {
   pushBatch,
   remapClosed,
   removeBatch,
+  restoreBatch,
+  takeBatch,
   removeTab,
   spanLabel,
 } from '../../src/lib/oldTabs';
@@ -180,5 +182,35 @@ describe('removeBatch', () => {
     const stack: ReopenTab[][] = [[tab(1)]];
     removeBatch(stack, [tab(1)]);
     expect(stack).toHaveLength(1);
+  });
+});
+
+describe('takeBatch and restoreBatch', () => {
+  /**
+   * Check a taken batch reports its index and leaves the stack
+   */
+  it('takes a batch and reports where it was', () => {
+    const a = [tab(1)];
+    const b = [tab(2)];
+    const stack: ReopenTab[][] = [a, b];
+    expect(takeBatch(stack, a)).toBe(0);
+    expect(stack).toEqual([b]);
+    expect(takeBatch(stack, a)).toBe(-1);
+    expect(stack).toHaveLength(1);
+  });
+
+  /**
+   * Check a restored batch returns to its old position, clamped to the stack length
+   */
+  it('restores a batch to its old position', () => {
+    const a = [tab(1)];
+    const b = [tab(2)];
+    const stack: ReopenTab[][] = [a, b];
+    const at = takeBatch(stack, a);
+    restoreBatch(stack, a, at);
+    expect(stack[0]).toBe(a);
+    restoreBatch(stack, [tab(9)], 7);
+    expect(stack).toHaveLength(3);
+    expect(stack[2]![0]!.index).toBe(9);
   });
 });

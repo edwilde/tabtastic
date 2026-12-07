@@ -109,18 +109,21 @@ export async function reopenTabs(windowId: number, tabs: ReopenTab[]): Promise<(
   for (const t of [...tabs].sort((a, b) => a.index - b.index)) {
     const pending = pendingKey(t.url);
     await chrome.storage.session.set({ [pending]: t.openedAt ?? -1 });
-    const made = await chrome.tabs.create({ windowId, url: t.url, index: t.index, active: false });
-    await chrome.storage.session.remove(pending);
-    if (made.id === undefined) continue;
-    if (t.groupId !== undefined && t.groupId !== -1) {
-      await chrome.tabs.group({ groupId: t.groupId, tabIds: made.id }).catch(() => undefined);
+    try {
+      const made = await chrome.tabs.create({ windowId, url: t.url, index: t.index, active: false });
+      if (made.id === undefined) continue;
+      if (t.groupId !== undefined && t.groupId !== -1) {
+        await chrome.tabs.group({ groupId: t.groupId, tabIds: made.id }).catch(() => undefined);
+      }
+      const slept = t.discarded ? await chrome.tabs.discard(made.id).catch(() => undefined) : undefined;
+      const id = slept?.id ?? made.id;
+      ids.set(t, id);
+      const now = (await chrome.tabs.get(id).catch(() => made)).lastAccessed;
+      if (t.openedAt !== undefined) await chrome.storage.session.set({ [openedKey(id)]: t.openedAt });
+      if (t.lastAccessed !== undefined && now !== undefined) ages[id] = { was: t.lastAccessed, at: now };
+    } finally {
+      await chrome.storage.session.remove(pending);
     }
-    const slept = t.discarded ? await chrome.tabs.discard(made.id).catch(() => undefined) : undefined;
-    const id = slept?.id ?? made.id;
-    ids.set(t, id);
-    const now = (await chrome.tabs.get(id).catch(() => made)).lastAccessed;
-    if (t.openedAt !== undefined) await chrome.storage.session.set({ [openedKey(id)]: t.openedAt });
-    if (t.lastAccessed !== undefined && now !== undefined) ages[id] = { was: t.lastAccessed, at: now };
   }
   await chrome.storage.session.set({ [AGES_KEY]: ages });
   return tabs.map((t) => ids.get(t) ?? null);
