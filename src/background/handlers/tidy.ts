@@ -20,8 +20,7 @@ chrome.runtime.onMessage.addListener((msg: Req, _sender, sendResponse) => {
       } else if (msg.type === 'closeTabs') {
         sendResponse({ ok: true, closed: await closeTabsIn(msg.windowId, msg.tabIds) });
       } else {
-        await reopenTabs(msg.windowId, msg.tabs);
-        sendResponse({ ok: true });
+        sendResponse({ ok: true, ids: await reopenTabs(msg.windowId, msg.tabs) });
       }
     } catch (e) {
       sendResponse({ ok: false, error: (e as Error).message });

@@ -119,7 +119,8 @@ export type CloseTabsRequest = { type: 'closeTabs'; windowId: number; tabIds: nu
 export type CloseTabsResponse = TidyWindowResponse;
 
 export type ReopenTabsRequest = { type: 'reopenTabs'; windowId: number; tabs: ReopenTab[] };
-export type ReopenTabsResponse = { ok: true } | { ok: false; error: string };
+/** `ids` holds the new tab id for each requested tab, in request order, or null when it could not be made */
+export type ReopenTabsResponse = { ok: true; ids: (number | null)[] } | { ok: false; error: string };
 // === /T4 ===
 
 // Helper alias for re-export usage.

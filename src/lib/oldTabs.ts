@@ -82,3 +82,22 @@ export function removeTab(stack: ReopenTab[][], tab: ReopenTab): void {
     return;
   }
 }
+
+/**
+ * Re-key the closed-tab records of reopened tabs to their new ids, returning each old and new id pair
+ */
+export function remapClosed(
+  closed: Map<number, ReopenTab>,
+  tabs: ReopenTab[],
+  ids: (number | null)[],
+): { from: number; to: number }[] {
+  const pairs: { from: number; to: number }[] = [];
+  for (const [from, tab] of [...closed]) {
+    const to = ids[tabs.indexOf(tab)];
+    if (to !== null && to !== undefined) {
+      closed.delete(from);
+      pairs.push({ from, to });
+    }
+  }
+  return pairs;
+}

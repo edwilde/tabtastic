@@ -4,7 +4,7 @@
 
 import type { ReopenTab } from '../lib/messages';
 import { agoLabel, dayLabel, daysAgo, hintLabel, hostOf, spanLabel } from '../lib/oldTabs';
-import { SHUT, engaged, fitBody, make, shutOthers, signalFor } from './dupPopover';
+import { SHUT, engaged, fitBody, make, shutOthers } from './dupPopover';
 
 export interface OldTab {
   id: number;
@@ -25,10 +25,10 @@ interface OldShared {
   days: number;
   /** Close one tab; resolves to what was closed, empty when the tab is already gone */
   onClose: (id: number) => Promise<ReopenTab[]>;
-  /** Put one closed tab back */
-  onUndo: (id: number) => Promise<void>;
-  /** Re-sync the summary after changes; selector is the element to focus afterwards */
-  onSettle?: (focusSelector: string | null) => void;
+  /** Put one closed tab back; resolves to its new tab id, or null when it could not be made */
+  onUndo: (id: number) => Promise<number | null>;
+  /** Re-sync the summary after changes; selectors are tried in order to find what to focus afterwards */
+  onSettle?: (focusSelectors: string[]) => void;
 }
 
 export type OldPopoverOptions = OldShared;
@@ -40,10 +40,48 @@ export interface OldListOptions extends OldShared {
   onCloseAll: () => void;
 }
 
-type RowState = 'open' | 'closed' | 'gone' | 'restored';
+type RowState = 'open' | 'closed' | 'gone';
 
 const NS = 'http://www.w3.org/2000/svg';
 const states = new WeakMap<HTMLElement, Map<number, RowState>>();
+const remaps = new WeakMap<HTMLElement, Map<number, (to: number) => HTMLButtonElement>>();
+const owned = new WeakMap<HTMLElement, AbortController>();
+const dirtyBlocks = new WeakSet<HTMLElement>();
+
+/**
+ * The abort signal for the listeners this module wires to a block
+ */
+function ownSignal(block: HTMLElement): AbortSignal {
+  let ctl = owned.get(block);
+  if (!ctl) {
+    ctl = new AbortController();
+    owned.set(block, ctl);
+  }
+  return ctl.signal;
+}
+
+/**
+ * Whether the due-tab popover or list is open on the block
+ */
+export function oldDialogOpen(block: HTMLElement): boolean {
+  return block.classList.contains('old-open') || block.classList.contains('old-list-open');
+}
+
+/**
+ * Note that a due tab changed state, so closing the dialog re-syncs the summary
+ */
+export function markOldDirty(block: HTMLElement): void {
+  dirtyBlocks.add(block);
+}
+
+/**
+ * Return a reopened tab's row to open under its new id and focus its button; false when no row is showing
+ */
+export function remapOldRow(block: HTMLElement, from: number, to: number): boolean {
+  const btn = remaps.get(block)?.get(from)?.(to);
+  btn?.focus({ preventScroll: true });
+  return !!btn;
+}
 
 /**
  * The undo shortcut for this platform
@@ -57,6 +95,10 @@ export function undoHint(): string {
  * Remove open state and remembered row states from the block
  */
 export function detachOldPopover(block: HTMLElement): void {
+  owned.get(block)?.abort();
+  owned.delete(block);
+  dirtyBlocks.delete(block);
+  remaps.delete(block);
   states.delete(block);
   block.classList.remove('old-open', 'old-list-open');
 }
@@ -114,8 +156,10 @@ interface ActionView {
   note: HTMLElement;
   /** The text the note shows while the tab is still open */
   idle: string;
-  /** Called after any state change */
+  /** Called after a state change the user made */
   changed: () => void;
+  /** Called when the row is renumbered to a reopened tab's id */
+  remapped?: (to: number) => void;
 }
 
 /**
@@ -125,6 +169,9 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
   const map = stateMap(o.block);
   const b = make('button', 'dup-close old-act g-close');
   b.type = 'button';
+  /**
+   * The gauge tick for this due tab
+   */
   const tick = () => o.gauge.querySelector<HTMLElement>(`[data-id="${r.id}"]`);
 
   /**
@@ -136,9 +183,17 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
     b.removeAttribute('aria-label');
     b.removeAttribute('aria-keyshortcuts');
     b.className = 'dup-close old-act g-close';
-    view.title.classList.toggle('old-struck', st !== 'open' && st !== 'restored');
+    view.title.classList.toggle('old-struck', st !== 'open');
     view.note.textContent = view.idle;
-    tick()?.classList.toggle('old-gone', st === 'closed' || st === 'gone');
+    const t = tick();
+    t?.classList.toggle('old-gone', st !== 'open');
+    if (t instanceof HTMLButtonElement) {
+      t.disabled = st !== 'open';
+      t.setAttribute(
+        'aria-label',
+        st === 'open' ? `Due to close, tab ${r.pos}: ${r.title}` : `Closed, tab ${r.pos}: ${r.title}`,
+      );
+    }
     if (st === 'open') {
       b.replaceChildren(make('span', 'dup-sw'), `Close tab ${r.pos}`);
     } else if (st === 'closed') {
@@ -150,10 +205,30 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
     } else {
       b.className = 'dup-close old-act old-spent';
       b.disabled = true;
-      b.replaceChildren(st === 'gone' ? 'Gone' : 'Restored');
-      if (st === 'gone') view.note.textContent = 'This tab is already closed';
+      b.replaceChildren('Gone');
+      view.note.textContent = 'This tab is already closed';
     }
   };
+
+  /**
+   * Give the row its reopened tab's id and return it to open
+   */
+  const remap = (to: number): HTMLButtonElement => {
+    const hooks = remaps.get(o.block);
+    hooks?.delete(r.id);
+    map.delete(r.id);
+    const t = tick();
+    r.id = to;
+    if (t) t.dataset.id = String(to);
+    map.set(to, 'open');
+    hooks?.set(to, remap);
+    paint();
+    view.remapped?.(to);
+    return b;
+  };
+  let hooks = remaps.get(o.block);
+  if (!hooks) remaps.set(o.block, (hooks = new Map()));
+  hooks.set(r.id, remap);
 
   b.addEventListener('click', async () => {
     const st = map.get(r.id) ?? 'open';
@@ -164,10 +239,11 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
         const closed = await o.onClose(r.id);
         map.set(r.id, closed.length ? 'closed' : 'gone');
       } else {
-        await o.onUndo(r.id);
-        map.set(r.id, 'restored');
+        const to = await o.onUndo(r.id);
+        if (to === null) map.set(r.id, 'gone');
+        else remap(to);
       }
-      markDirty(o.block);
+      markOldDirty(o.block);
     } catch {
       // the caller has already reported the failure; leave the row as it was
     }
@@ -179,21 +255,12 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
   return b;
 }
 
-const dirtyBlocks = new WeakSet<HTMLElement>();
-
-/**
- * Record that a due tab changed state, so closing the chooser re-syncs the summary
- */
-function markDirty(block: HTMLElement): void {
-  dirtyBlocks.add(block);
-}
-
 /**
  * Re-sync once after changes, then focus the element the caller names
  */
-function settle(o: OldShared, focusSelector: string | null, refocus: HTMLElement | null | undefined): void {
+function settle(o: OldShared, focusSelectors: string[], refocus: HTMLElement | null | undefined): void {
   if (dirtyBlocks.delete(o.block) && o.onSettle) {
-    o.onSettle(focusSelector);
+    o.onSettle(focusSelectors);
     return;
   }
   refocus?.focus();
@@ -203,10 +270,12 @@ function settle(o: OldShared, focusSelector: string | null, refocus: HTMLElement
  * Wire the gauge's due-to-close ticks to a single-tab popover
  */
 export function attachOldPopover(o: OldPopoverOptions): void {
-  const signal = signalFor(o.block);
-  const byId = new Map(o.rows.map((r) => [r.id, r]));
+  const signal = ownSignal(o.block);
   let open: { id: number; pinned: boolean } | null = null;
   let layer: HTMLElement | null = null;
+  /**
+   * The gauge tick for a tab id
+   */
   const tick = (id: number) => o.gauge.querySelector<HTMLElement>(`[data-id="${id}"]`);
 
   /**
@@ -221,8 +290,9 @@ export function attachOldPopover(o: OldPopoverOptions): void {
     o.gauge.classList.remove('focusing');
     o.gauge.querySelectorAll('.hl').forEach((n) => n.classList.remove('hl'));
     document.body.style.minHeight = '';
+    remaps.delete(o.block);
     if (!was) return;
-    if (sync) settle(o, `.gauge [data-id="${was.id}"]`, refocus ? tick(was.id) : null);
+    if (sync) settle(o, refocus ? ['.legend button.g-close', '.gauge button.g-close:not(:disabled)'] : [], refocus ? tick(was.id) : null);
     else if (refocus) tick(was.id)?.focus();
   }
 
@@ -230,7 +300,7 @@ export function attachOldPopover(o: OldPopoverOptions): void {
    * Open the popover for one due tab
    */
   function show(id: number, pinned: boolean, focus: boolean): void {
-    const r = byId.get(id);
+    const r = o.rows.find((x) => x.id === id);
     const t = tick(id);
     if (!r || !t) return;
     shutOthers(o.block);
@@ -279,6 +349,9 @@ export function attachOldPopover(o: OldPopoverOptions): void {
       changed: () => {
         if (open) open.pinned = true;
       },
+      remapped: (to) => {
+        if (open) open.id = to;
+      },
     });
     pop.append(arrow, title, make('div', 'old-sub', subLine(r)), dates, note, act);
     layer.append(svg, pop);
@@ -314,8 +387,11 @@ export function attachOldPopover(o: OldPopoverOptions): void {
  * Wire the legend's due-to-close entry to a list of every due tab
  */
 export function attachOldList(o: OldListOptions): void {
-  const signal = signalFor(o.block);
+  const signal = ownSignal(o.block);
   let pop: HTMLElement | null = null;
+  /**
+   * The gauge tick for a tab id
+   */
   const tick = (id: number) => o.gauge.querySelector<HTMLElement>(`[data-id="${id}"]`);
 
   /**
@@ -326,11 +402,13 @@ export function attachOldList(o: OldListOptions): void {
     pop.remove();
     pop = null;
     o.button.setAttribute('aria-expanded', 'false');
+    o.button.removeAttribute('aria-controls');
+    remaps.delete(o.block);
     o.block.classList.remove('old-list-open');
     o.gauge.classList.remove('focusing');
     o.gauge.querySelectorAll('.hl, .old-keep').forEach((n) => n.classList.remove('hl', 'old-keep'));
     document.body.style.minHeight = '';
-    if (sync) settle(o, '.legend button.g-close', refocus ? o.button : null);
+    if (sync) settle(o, refocus ? ['.legend button.g-close'] : [], refocus ? o.button : null);
     else if (refocus) o.button.focus();
   }
 
@@ -412,13 +490,13 @@ export function attachOldList(o: OldListOptions): void {
     o.gauge.classList.add('focusing');
     o.rows.forEach((r) => tick(r.id)?.classList.add('old-keep'));
     o.button.setAttribute('aria-expanded', 'true');
+    o.button.setAttribute('aria-controls', 'old-list');
     o.block.classList.add('old-list-open');
     o.block.append(pop);
     fitBody(pop);
     if (focus) pop.querySelector<HTMLButtonElement>('.old-row button')?.focus();
   }
 
-  o.button.setAttribute('aria-controls', 'old-list');
   o.button.setAttribute('aria-expanded', 'false');
   o.block.addEventListener(SHUT, () => shut(false, false), { signal });
   o.button.addEventListener('click', (e) => {

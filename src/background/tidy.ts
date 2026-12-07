@@ -99,12 +99,13 @@ export async function tidyWindow(windowId: number, category?: TidyCategory): Pro
 }
 
 /**
- * Reopen previously closed tabs in the background at their old positions, groups, ages and sleep state
+ * Reopen previously closed tabs in the background at their old positions, groups, ages and sleep state, returning each new tab id in input order
  */
-export async function reopenTabs(windowId: number, tabs: ReopenTab[]): Promise<void> {
+export async function reopenTabs(windowId: number, tabs: ReopenTab[]): Promise<(number | null)[]> {
   const ages = await carriedAges();
   const open = new Set((await chrome.tabs.query({})).map((t) => t.id));
   for (const id of Object.keys(ages)) if (!open.has(Number(id))) delete ages[Number(id)];
+  const ids = new Map<ReopenTab, number>();
   for (const t of [...tabs].sort((a, b) => a.index - b.index)) {
     const pending = pendingKey(t.url);
     await chrome.storage.session.set({ [pending]: t.openedAt ?? -1 });
@@ -116,11 +117,13 @@ export async function reopenTabs(windowId: number, tabs: ReopenTab[]): Promise<v
     }
     const slept = t.discarded ? await chrome.tabs.discard(made.id).catch(() => undefined) : undefined;
     const id = slept?.id ?? made.id;
+    ids.set(t, id);
     const now = (await chrome.tabs.get(id).catch(() => made)).lastAccessed;
     if (t.openedAt !== undefined) await chrome.storage.session.set({ [openedKey(id)]: t.openedAt });
     if (t.lastAccessed !== undefined && now !== undefined) ages[id] = { was: t.lastAccessed, at: now };
   }
   await chrome.storage.session.set({ [AGES_KEY]: ages });
+  return tabs.map((t) => ids.get(t) ?? null);
 }
 
 /**

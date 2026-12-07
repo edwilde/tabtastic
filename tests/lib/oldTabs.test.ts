@@ -7,6 +7,7 @@ import {
   hostOf,
   popBatch,
   pushBatch,
+  remapClosed,
   removeTab,
   spanLabel,
 } from '../../src/lib/oldTabs';
@@ -129,5 +130,30 @@ describe('undo stack', () => {
     const stack: ReopenTab[][] = [[tab(1)]];
     removeTab(stack, tab(1));
     expect(stack).toHaveLength(1);
+  });
+});
+
+describe('remapClosed', () => {
+  /**
+   * Check reopened tabs pair old ids with new ones by input order and leave the map
+   */
+  it('pairs each closed tab with its new id', () => {
+    const a = tab(1);
+    const b = tab(2);
+    const c = tab(3);
+    const closed = new Map([[10, a], [20, b], [30, c]]);
+    const pairs = remapClosed(closed, [b, a], [201, 101]);
+    expect(pairs).toEqual([{ from: 10, to: 101 }, { from: 20, to: 201 }]);
+    expect([...closed.keys()]).toEqual([30]);
+  });
+
+  /**
+   * Check a tab that could not be reopened stays recorded
+   */
+  it('keeps a tab whose reopen failed', () => {
+    const a = tab(1);
+    const closed = new Map([[10, a]]);
+    expect(remapClosed(closed, [a], [null])).toEqual([]);
+    expect(closed.size).toBe(1);
   });
 });

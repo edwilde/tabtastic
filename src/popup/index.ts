@@ -14,9 +14,17 @@ import type {
 } from '../lib/messages';
 import type { TidyCategory } from '../lib/tidy';
 import { attachDupList, attachDupPopover, detachDupPopover } from './dupPopover';
-import { attachOldList, attachOldPopover, detachOldPopover, undoHint } from './oldPopover';
+import {
+  attachOldList,
+  attachOldPopover,
+  detachOldPopover,
+  markOldDirty,
+  oldDialogOpen,
+  remapOldRow,
+  undoHint,
+} from './oldPopover';
 import { DEFAULT_SETTINGS } from '../lib/settings';
-import { popBatch, pushBatch, removeTab } from '../lib/oldTabs';
+import { pushBatch, remapClosed, removeTab } from '../lib/oldTabs';
 import type { Project, Snapshot, RestoreFailure } from '../lib/types';
 
 function send<T>(msg: unknown): Promise<T> {
@@ -418,16 +426,35 @@ function isTextTarget(t: EventTarget | null): boolean {
   return !!n && (n.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName));
 }
 
+let undoing = false;
+let fillGen = 0;
+let staleDays: number | undefined;
+
 /**
- * Reopen the most recently closed batch and refresh the gauge
+ * Reopen the most recently closed batch; an open due-tab dialog is updated in place, otherwise the gauge refreshes
  */
 async function undoLast(): Promise<void> {
   const ctx = tidyCtx;
-  const batch = popBatch(undoStack);
-  if (!ctx || !batch) return;
-  for (const [id, t] of closedById) if (batch.includes(t)) closedById.delete(id);
-  await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId: ctx.windowId, tabs: batch });
-  await fillTidy(ctx.block, ctx.windowId);
+  const batch = undoStack[undoStack.length - 1];
+  if (!ctx || !batch || undoing) return;
+  undoing = true;
+  try {
+    const r = await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId: ctx.windowId, tabs: batch });
+    if (!r?.ok) {
+      alertError(r?.error ?? 'Could not reopen tabs');
+      return;
+    }
+    undoStack.pop();
+    const pairs = remapClosed(closedById, batch, r.ids);
+    if (oldDialogOpen(ctx.block)) {
+      markOldDirty(ctx.block);
+      for (const { from, to } of pairs) remapOldRow(ctx.block, from, to);
+    } else {
+      await fillTidy(ctx.block, ctx.windowId);
+    }
+  } finally {
+    undoing = false;
+  }
 }
 
 document.addEventListener('keydown', (e) => {
@@ -456,7 +483,9 @@ async function fillTidy(
   closed: ReopenTab[] = [],
   focus = false,
 ): Promise<void> {
+  const gen = ++fillGen;
   const resp = await send<GetTidySummaryResponse>({ type: 'getTidySummary', windowId });
+  if (gen !== fillGen) return;
   if (!resp?.ok || resp.summary.categories.length === 0) {
     block.hidden = true;
     return;
@@ -465,11 +494,13 @@ async function fillTidy(
   const gauge = el('div', { class: 'gauge' });
   const ticks = categories.length <= GAUGE_TICK_LIMIT;
   const inGroup = new Set(groups.flat());
-  const days = counts.close
-    ? await send<GetSettingsResponse>({ type: 'getSettings' })
-        .then((r) => (r?.ok ? r.settings.staleCloseDays : DEFAULT_SETTINGS.staleCloseDays))
-        .catch(() => DEFAULT_SETTINGS.staleCloseDays)
-    : DEFAULT_SETTINGS.staleCloseDays;
+  if (counts.close && staleDays === undefined) {
+    staleDays = await send<GetSettingsResponse>({ type: 'getSettings' })
+      .then((r) => (r?.ok ? r.settings.staleCloseDays : DEFAULT_SETTINGS.staleCloseDays))
+      .catch(() => DEFAULT_SETTINGS.staleCloseDays);
+    if (gen !== fillGen) return;
+  }
+  const days = staleDays ?? DEFAULT_SETTINGS.staleCloseDays;
   tidyCtx = { block, windowId };
   if (ticks && (groups.length || counts.close)) {
     gauge.setAttribute('role', 'group');
@@ -600,9 +631,9 @@ async function fillTidy(
       /**
        * Reopen one due tab and take it off the undo stack
        */
-      onUndo: async (tabId: number): Promise<void> => {
+      onUndo: async (tabId: number): Promise<number | null> => {
         const t = closedById.get(tabId);
-        if (!t) return;
+        if (!t) return null;
         const r = await send<ReopenTabsResponse>({ type: 'reopenTabs', windowId, tabs: [t] });
         if (!r.ok) {
           alertError(r.error);
@@ -610,13 +641,20 @@ async function fillTidy(
         }
         closedById.delete(tabId);
         removeTab(undoStack, t);
+        return r.ids[0] ?? null;
       },
       /**
        * Refresh the gauge once the chooser closes, then restore focus
        */
-      onSettle: (selector: string | null) => {
+      onSettle: (selectors: string[]) => {
         void fillTidy(block, windowId).then(() => {
-          if (selector) block.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+          for (const sel of selectors) {
+            const n = block.querySelector<HTMLElement>(sel);
+            if (n) {
+              n.focus({ preventScroll: true });
+              return;
+            }
+          }
         });
       },
     };
