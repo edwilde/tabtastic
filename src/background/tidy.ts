@@ -1,7 +1,9 @@
 // Chrome wiring for tidying: reads live tabs, applies the pure decisions in
 // src/lib/tidy.ts, and performs the discards and closes.
 
-import { bindings, ensureHydrated, settings } from './runtime';
+import { bindings, browser, ensureHydrated, settings, storage } from './runtime';
+import { captureSnapshot } from '../lib/capture';
+import { safetyLabel, safetyWindows } from '../lib/safety';
 import {
   closeIdsOf,
   duplicateIds,
@@ -149,6 +151,7 @@ export async function sweep(): Promise<void> {
   if (!s.staleSleepEnabled && !s.staleCloseEnabled && !sweepDuplicates) return;
   const windows = await chrome.windows.getAll({ windowTypes: ['normal'] });
   const now = Date.now();
+  const plans: { windowId: number; close: number[]; sleep: number[] }[] = [];
   for (const w of windows) {
     if (w.id === undefined || w.incognito) continue;
     if (!(await inScope(w.id, s))) continue;
@@ -156,9 +159,32 @@ export async function sweep(): Promise<void> {
     const toClose = new Set<number>(sweepDuplicates ? duplicateIds(tabs) : []);
     const stale = staleIds(tabs, now, s);
     stale.close.forEach((id) => toClose.add(id));
-    for (const id of stale.sleep) {
-      if (!toClose.has(id)) await chrome.tabs.discard(id).catch(() => undefined);
-    }
-    if (toClose.size) await chrome.tabs.remove([...toClose]).catch(() => undefined);
+    plans.push({ windowId: w.id, close: [...toClose], sleep: stale.sleep.filter((id) => !toClose.has(id)) });
+  }
+  const guard = new Set(safetyWindows(plans.map((p) => ({ windowId: p.windowId, closing: p.close.length }))));
+  for (const p of plans) {
+    for (const id of p.sleep) await chrome.tabs.discard(id).catch(() => undefined);
+    if (!p.close.length) continue;
+    if (guard.has(p.windowId) && !(await snapshotBeforeClose(p.windowId, p.close.length))) continue;
+    await chrome.tabs.remove(p.close).catch(() => undefined);
+  }
+}
+
+/**
+ * Save a named snapshot of a project window before the sweep closes tabs in it, returning false if it could not be saved
+ */
+async function snapshotBeforeClose(windowId: number, closing: number): Promise<boolean> {
+  await ensureHydrated();
+  const projectId = bindings.projectIdFor(windowId);
+  if (projectId === undefined) return true;
+  try {
+    const project = await storage.getProject(projectId);
+    if (!project) return true;
+    const snap = await captureSnapshot(browser, windowId, () => crypto.randomUUID(), () => Date.now());
+    project.named.unshift({ ...snap, label: safetyLabel(closing) });
+    await storage.upsertProject(project);
+    return true;
+  } catch {
+    return false;
   }
 }
