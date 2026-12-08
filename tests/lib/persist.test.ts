@@ -3,6 +3,8 @@ import {
   PERSIST_EXPIRY_MS,
   addRecord,
   expireRecords,
+  inRestorePeriod,
+  refreshRecords,
   persistedKey,
   persistedKeysFrom,
   rematch,
@@ -105,5 +107,29 @@ describe('rematch', () => {
   it('matches a single-tab fingerprint', () => {
     const one = [WIN[0]!];
     expect(rematch([rec('a', WIN[0]!, 0, { fingerprint: one })], [cand(1, WIN[0]!, 0, one)])).toHaveLength(1);
+  });
+});
+
+describe('refreshRecords', () => {
+  /**
+   * Check a record is rewritten from its live tab and others are untouched
+   */
+  it('rewrites only records that have a live tab', () => {
+    const live = [{ key: 'a', url: 'https://n.test/', index: 7, windowUrls: ['x', 'y'] }];
+    const got = refreshRecords([rec('a', 'u', 0), rec('b', 'u', 0)], live, 5000);
+    expect(got[0]).toMatchObject({ url: 'https://n.test/', index: 7, fingerprint: ['x', 'y'], lastSeen: 5000 });
+    expect(got[1]).toEqual(rec('b', 'u', 0));
+  });
+});
+
+describe('inRestorePeriod', () => {
+  /**
+   * Check the period is open only before its stored deadline
+   */
+  it('is open before the deadline only', () => {
+    expect(inRestorePeriod(10, 11)).toBe(true);
+    expect(inRestorePeriod(11, 11)).toBe(false);
+    expect(inRestorePeriod(10, undefined)).toBe(false);
+    expect(inRestorePeriod(10, '99')).toBe(false);
   });
 });

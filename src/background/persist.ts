@@ -3,18 +3,24 @@
 
 import {
   PERSIST_RECORDS_KEY,
+  PERSIST_RESTORE_KEY,
+  PERSIST_RESTORE_MS,
+  inRestorePeriod,
   addRecord,
   expireRecords,
   persistedKey,
   persistedKeysFrom,
+  refreshRecords,
   rematch,
   removeRecord,
   updateRecord,
   type CandidateTab,
+  type LiveMark,
   type PersistRecord,
 } from '../lib/persist';
 
 export const PERSIST_REATTACH_ALARM = 'persist-reattach';
+export const PERSIST_REFRESH_ALARM = 'persist-refresh';
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -46,37 +52,39 @@ async function urlsIn(windowId: number): Promise<string[]> {
 }
 
 /**
- * Read the persisted time of each of these tabs, by tab id
+ * Read the record key and persisted time of each of these tabs, by tab id
  */
-export async function persistedTimes(tabIds: number[]): Promise<Record<number, number>> {
+export async function persistedInfo(tabIds: number[]): Promise<Record<number, { key: string; at: number }>> {
   const keys = persistedKeysFrom(await chrome.storage.session.get(tabIds.map(persistedKey)), tabIds);
   const got = await chrome.storage.local.get(PERSIST_RECORDS_KEY);
   const records = (got[PERSIST_RECORDS_KEY] as PersistRecord[] | undefined) ?? [];
-  const out: Record<number, number> = {};
+  const out: Record<number, { key: string; at: number }> = {};
   for (const [id, key] of Object.entries(keys)) {
     const rec = records.find((r) => r.key === key);
-    if (rec) out[Number(id)] = rec.persistedAt;
+    if (rec) out[Number(id)] = { key, at: rec.persistedAt };
   }
   return out;
 }
 
 /**
- * Mark a tab persisted from the given time, remembering it for after a restart
+ * Mark a tab persisted from the given time, reusing a known record key when it has one, and doing nothing if it is already marked
  */
-export async function markTab(tabId: number, persistedAt: number): Promise<void> {
+export async function markTab(tabId: number, persistedAt: number, reuseKey?: string): Promise<void> {
   const tab = await chrome.tabs.get(tabId);
   const fingerprint = await urlsIn(tab.windowId);
-  const key = crypto.randomUUID();
   await withRecords(async (records) => {
+    if (await keyOf(tabId)) return records;
+    const key = reuseKey ?? crypto.randomUUID();
     await chrome.storage.session.set({ [persistedKey(tabId)]: key });
-    return addRecord(records, {
-      key,
+    const fresh = {
       url: tab.url || tab.pendingUrl || '',
       index: tab.index,
       persistedAt,
       fingerprint,
       lastSeen: Date.now(),
-    });
+    };
+    if (records.some((r) => r.key === key)) return updateRecord(records, key, fresh);
+    return addRecord(records, { key, ...fresh });
   });
 }
 
@@ -85,7 +93,7 @@ export async function markTab(tabId: number, persistedAt: number): Promise<void>
  */
 export async function persistTab(tabId: number, on: boolean): Promise<void> {
   if (on) {
-    if (!(await keyOf(tabId))) await markTab(tabId, Date.now());
+    await markTab(tabId, Date.now());
     return;
   }
   const key = await keyOf(tabId);
@@ -94,17 +102,25 @@ export async function persistTab(tabId: number, on: boolean): Promise<void> {
 }
 
 /**
- * Refresh a persisted tab's remembered URL, index and window fingerprint
+ * Rewrite URL, index and window fingerprint of every record that has a tab now
  */
-export async function refreshTab(tabId: number): Promise<void> {
-  const key = await keyOf(tabId);
-  if (!key) return;
-  const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-  if (!tab) return;
-  const fingerprint = await urlsIn(tab.windowId);
-  await withRecords((records) =>
-    updateRecord(records, key, { url: tab.url || tab.pendingUrl || '', index: tab.index, fingerprint, lastSeen: Date.now() }),
-  );
+export async function refreshAttached(): Promise<void> {
+  await withRecords(async (records) => {
+    const all = (await chrome.tabs.query({})).filter((t): t is chrome.tabs.Tab & { id: number } => t.id !== undefined);
+    const ids = all.map((t) => t.id);
+    const marks = persistedKeysFrom(await chrome.storage.session.get(ids.map(persistedKey)), ids);
+    const urls = new Map<number, string[]>();
+    for (const t of all) urls.set(t.windowId, [...(urls.get(t.windowId) ?? []), t.url || t.pendingUrl || '']);
+    const live: LiveMark[] = all
+      .filter((t) => marks[t.id] !== undefined)
+      .map((t) => ({
+        key: marks[t.id] as string,
+        url: t.url || t.pendingUrl || '',
+        index: t.index,
+        windowUrls: urls.get(t.windowId) ?? [],
+      }));
+    return refreshRecords(records, live, Date.now());
+  });
 }
 
 /**
@@ -125,7 +141,6 @@ export async function moveMark(removed: number, added: number): Promise<void> {
   if (!key) return;
   await chrome.storage.session.set({ [persistedKey(added)]: key });
   await chrome.storage.session.remove(persistedKey(removed));
-  await refreshTab(added);
 }
 
 /**
@@ -159,4 +174,18 @@ export async function reattachPersisted(): Promise<void> {
     await chrome.storage.session.set(set);
     return next;
   });
+}
+
+/**
+ * Open the restore period during which unmatched records may re-attach
+ */
+export async function startRestorePeriod(): Promise<void> {
+  await chrome.storage.session.set({ [PERSIST_RESTORE_KEY]: Date.now() + PERSIST_RESTORE_MS });
+}
+
+/**
+ * Whether the restore period is open
+ */
+export async function inRestore(): Promise<boolean> {
+  return inRestorePeriod(Date.now(), (await chrome.storage.session.get(PERSIST_RESTORE_KEY))[PERSIST_RESTORE_KEY]);
 }

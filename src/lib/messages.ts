@@ -105,6 +105,7 @@ export type ReopenTab = {
   discarded?: boolean;
   persisted?: boolean;
   persistedAt?: number;
+  persistKey?: string;
 };
 
 export type GetTidySummaryRequest = { type: 'getTidySummary'; windowId: number };

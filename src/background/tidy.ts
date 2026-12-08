@@ -13,7 +13,7 @@ import {
   type TidyCategory,
   type TidySummary,
 } from '../lib/tidy';
-import { markTab, persistedTimes } from './persist';
+import { markTab, persistedInfo } from './persist';
 import { openedFrom, openedKey, pendingKey } from '../lib/opened';
 import type { ReopenTab } from '../lib/messages';
 import type { SettingsState } from '../lib/settings';
@@ -39,7 +39,7 @@ async function tabsFor(windowId: number): Promise<TabLite[]> {
     await chrome.storage.session.get(withIds.map((t) => openedKey(t.id))),
     withIds.map((t) => t.id),
   );
-  const marks = await persistedTimes(withIds.map((t) => t.id));
+  const marks = await persistedInfo(withIds.map((t) => t.id));
   const live = withIds.map((t) => ({
     id: t.id,
     index: t.index,
@@ -53,7 +53,8 @@ async function tabsFor(windowId: number): Promise<TabLite[]> {
     lastAccessed: t.lastAccessed,
     openedAt: opened[t.id],
     persisted: marks[t.id] !== undefined,
-    persistedAt: marks[t.id],
+    persistedAt: marks[t.id]?.at,
+    persistKey: marks[t.id]?.key,
   }));
   return withCarriedAges(live, await carriedAges());
 }
@@ -91,6 +92,7 @@ export async function closeTabsIn(windowId: number, tabIds: number[], tabs?: Tab
     discarded: t.discarded,
     persisted: t.persisted,
     persistedAt: t.persistedAt,
+    persistKey: t.persistKey,
   }));
 }
 
@@ -125,7 +127,7 @@ export async function reopenTabs(windowId: number, tabs: ReopenTab[]): Promise<(
       const id = slept?.id ?? made.id;
       ids.set(t, id);
       const now = (await chrome.tabs.get(id).catch(() => made)).lastAccessed;
-      if (t.persisted) await markTab(id, t.persistedAt ?? Date.now());
+      if (t.persisted) await markTab(id, t.persistedAt ?? Date.now(), t.persistKey);
       if (t.openedAt !== undefined) await chrome.storage.session.set({ [openedKey(id)]: t.openedAt });
       if (t.lastAccessed !== undefined && now !== undefined) ages[id] = { was: t.lastAccessed, at: now };
     } finally {

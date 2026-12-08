@@ -1,5 +1,14 @@
 import { SWEEP_ALARM, sweep } from '../tidy';
-import { PERSIST_REATTACH_ALARM, forgetTab, moveMark, reattachPersisted, refreshTab } from '../persist';
+import {
+  PERSIST_REATTACH_ALARM,
+  PERSIST_REFRESH_ALARM,
+  forgetTab,
+  inRestore,
+  moveMark,
+  reattachPersisted,
+  refreshAttached,
+  startRestorePeriod,
+} from '../persist';
 
 /**
  * Create the hourly tidy sweep alarm if it is missing
@@ -17,36 +26,60 @@ function scheduleReattach(): void {
   void chrome.alarms.create(PERSIST_REATTACH_ALARM, { delayInMinutes: 0.5 });
 }
 
+/**
+ * Schedule a refresh of every persisted record from its live tab, collapsing bursts into one run
+ */
+function scheduleRefresh(): void {
+  void chrome.alarms.create(PERSIST_REFRESH_ALARM, { delayInMinutes: 1 });
+}
+
+/**
+ * Re-attach persisted marks only while the restore period is open
+ */
+async function reattachInRestore(): Promise<void> {
+  if (await inRestore()) await reattachPersisted();
+}
+
+/**
+ * Schedule a reattach if the restore period is open
+ */
+async function scheduleReattachInRestore(): Promise<void> {
+  if (await inRestore()) scheduleReattach();
+}
+
 /** Set up the sweep alarm, and re-attach marks at once after an extension update or reload */
 chrome.runtime.onInstalled.addListener((details) => {
   void ensureAlarm();
-  if (details.reason === 'update') void reattachPersisted();
+  if (details.reason === 'update') void startRestorePeriod().then(() => reattachPersisted());
 });
 /** Set up the sweep alarm and schedule a reattach once Chrome has restored windows */
 chrome.runtime.onStartup.addListener(() => {
   void ensureAlarm();
-  scheduleReattach();
+  void startRestorePeriod().then(scheduleReattach);
 });
-/** Retry reattaching when a window appears */
-chrome.windows.onCreated.addListener(() => scheduleReattach());
+/** Retry reattaching when a window appears during the restore period */
+chrome.windows.onCreated.addListener(() => {
+  void scheduleReattachInRestore();
+});
 /** Run the sweep or the reattach when its alarm fires */
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === SWEEP_ALARM) void sweep();
-  if (alarm.name === PERSIST_REATTACH_ALARM) void reattachPersisted();
+  if (alarm.name === PERSIST_REATTACH_ALARM) void reattachInRestore();
+  if (alarm.name === PERSIST_REFRESH_ALARM) void refreshAttached();
 });
 /** End a closed tab's mark, keeping the record when its window is closing */
 chrome.tabs.onRemoved.addListener((tabId, info) => {
-  void forgetTab(tabId, info.isWindowClosing);
+  void forgetTab(tabId, info.isWindowClosing).then(scheduleRefresh);
 });
 /** Carry the mark to a replacement tab */
 chrome.tabs.onReplaced.addListener((added, removed) => {
-  void moveMark(removed, added);
+  void moveMark(removed, added).then(scheduleRefresh);
 });
-/** Refresh the remembered URL when a persisted tab navigates */
-chrome.tabs.onUpdated.addListener((tabId, info) => {
-  if (info.url) void refreshTab(tabId);
+/** Refresh the remembered records when a tab is created */
+chrome.tabs.onCreated.addListener(() => scheduleRefresh());
+/** Refresh the remembered records when a tab navigates */
+chrome.tabs.onUpdated.addListener((_tabId, info) => {
+  if (info.url) scheduleRefresh();
 });
-/** Refresh the remembered index when a persisted tab moves */
-chrome.tabs.onMoved.addListener((tabId) => {
-  void refreshTab(tabId);
-});
+/** Refresh the remembered records when a tab moves */
+chrome.tabs.onMoved.addListener(() => scheduleRefresh());

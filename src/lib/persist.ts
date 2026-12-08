@@ -2,6 +2,8 @@ import { URL_MATCH_MIN_SHARED, URL_MATCH_THRESHOLD, scoreUrlSets } from './match
 
 export const PERSIST_RECORDS_KEY = 'persistedTabs';
 export const PERSIST_EXPIRY_MS = 14 * 86_400_000;
+export const PERSIST_RESTORE_KEY = 'persistRestoreUntil';
+export const PERSIST_RESTORE_MS = 5 * 60_000;
 
 /** What is remembered of a persisted tab so it can be found again after a restart */
 export interface PersistRecord {
@@ -64,6 +66,32 @@ export function updateRecord(
   patch: Partial<Omit<PersistRecord, 'key'>>,
 ): PersistRecord[] {
   return records.map((r) => (r.key === key ? { ...r, ...patch } : r));
+}
+
+/** A persisted tab as it is now, with the URLs of every tab in its window */
+export interface LiveMark {
+  key: string;
+  url: string;
+  index: number;
+  windowUrls: string[];
+}
+
+/**
+ * Rewrite URL, index, fingerprint and last-seen time of records from the tabs now carrying them
+ */
+export function refreshRecords(records: PersistRecord[], live: LiveMark[], now: number): PersistRecord[] {
+  const byKey = new Map(live.map((l) => [l.key, l]));
+  return records.map((r) => {
+    const l = byKey.get(r.key);
+    return l ? { ...r, url: l.url, index: l.index, fingerprint: l.windowUrls, lastSeen: now } : r;
+  });
+}
+
+/**
+ * Whether now falls inside the restore period that ends at the stored deadline
+ */
+export function inRestorePeriod(now: number, until: unknown): boolean {
+  return typeof until === 'number' && now < until;
 }
 
 /**

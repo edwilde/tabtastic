@@ -18,6 +18,7 @@ export interface TabLite {
   openedAt?: number;
   persisted?: boolean;
   persistedAt?: number;
+  persistKey?: string;
 }
 
 export type TidyCategory = 'active' | 'asleep' | 'close' | 'duplicate';
