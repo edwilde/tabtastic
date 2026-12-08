@@ -8,6 +8,7 @@ import type {
   SetSettingsResponse,
 } from '../lib/messages';
 import type { Project, Snapshot } from '../lib/types';
+import type { SettingsState } from '../lib/settings';
 
 function send<T>(msg: unknown): Promise<T> {
   return new Promise((resolve) => chrome.runtime.sendMessage(msg, resolve as (v: T) => void));
@@ -346,9 +347,96 @@ void render();
 // Settings toggle — load current value then persist changes.
 const autoIdentifyCheckbox = document.getElementById('autoIdentify')! as HTMLInputElement;
 
+/**
+ * Look up an element by id with its expected type
+ */
+function byId<T extends HTMLElement>(id: string): T {
+  return document.getElementById(id) as T;
+}
+const sleepOn = byId<HTMLInputElement>('staleSleepEnabled');
+const sleepDays = byId<HTMLInputElement>('staleSleepDays');
+const listOn = byId<HTMLInputElement>('staleListEnabled');
+const listDays = byId<HTMLInputElement>('staleListDays');
+const staleHint = byId<HTMLElement>('staleHint');
+const closeOn = byId<HTMLInputElement>('staleCloseEnabled');
+const closeDays = byId<HTMLInputElement>('staleCloseDays');
+const scope = byId<HTMLSelectElement>('staleScope');
+const staleError = byId<HTMLElement>('staleError');
+const dupRadios = document.querySelectorAll<HTMLInputElement>('input[name="duplicateMode"]');
+
 send<GetSettingsResponse>({ type: 'getSettings' }).then((r) => {
-  autoIdentifyCheckbox.checked = r.settings.autoIdentify;
+  const s = r.settings;
+  autoIdentifyCheckbox.checked = s.autoIdentify;
+  sleepOn.checked = s.staleSleepEnabled;
+  sleepDays.value = String(s.staleSleepDays);
+  listOn.checked = s.staleListEnabled;
+  listDays.value = String(s.staleListDays);
+  closeOn.checked = s.staleCloseEnabled;
+  closeDays.value = String(s.staleCloseDays);
+  scope.value = s.staleScope;
+  updateHint();
+  dupRadios.forEach((radio) => (radio.checked = radio.value === s.duplicateMode));
 });
+
+/**
+ * Read a day count from an input, or null when it is not a whole number of at least 1
+ */
+function dayCount(input: HTMLInputElement): number | null {
+  const n = Number(input.value);
+  return input.value !== '' && Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+/**
+ * Show the hint when auto-close would close tabs before the list threshold is reached
+ */
+function updateHint(): void {
+  const list = dayCount(listDays);
+  const close = dayCount(closeDays);
+  staleHint.hidden = !(closeOn.checked && list !== null && close !== null && close <= list);
+}
+
+/**
+ * Save the tidying settings, leaving out any day count that is invalid
+ */
+function saveTidying(): void {
+  const sleep = dayCount(sleepDays);
+  const close = dayCount(closeDays);
+  const list = dayCount(listDays);
+  let error = '';
+  if (sleepOn.checked && sleep === null) error = 'Sleep needs a whole number of days, 1 or more.';
+  else if (listOn.checked && list === null) error = 'Listing needs a whole number of days, 1 or more.';
+  else if (closeOn.checked && close === null) error = 'Close needs a whole number of days, 1 or more.';
+  else if (sleepOn.checked && closeOn.checked && close !== null && sleep !== null && close <= sleep) {
+    error = `Close needs to come after sleep: more than ${sleep} days.`;
+  }
+  updateHint();
+  staleError.textContent = error;
+  staleError.hidden = !error;
+  closeDays.setAttribute('aria-invalid', String(Boolean(error)));
+  const patch: Partial<SettingsState> = {
+    staleScope: scope.value === 'all' ? 'all' : 'projects',
+  };
+  if (!error) {
+    patch.staleSleepEnabled = sleepOn.checked;
+    patch.staleListEnabled = listOn.checked;
+    patch.staleCloseEnabled = closeOn.checked;
+    if (list !== null) patch.staleListDays = list;
+    if (sleep !== null) patch.staleSleepDays = sleep;
+    if (close !== null) patch.staleCloseDays = close;
+  }
+  void send<SetSettingsResponse>({ type: 'setSettings', patch });
+}
+
+for (const input of [sleepOn, listOn, closeOn, scope]) input.addEventListener('change', saveTidying);
+for (const input of [sleepDays, listDays, closeDays]) input.addEventListener('change', saveTidying);
+dupRadios.forEach((radio) =>
+  radio.addEventListener('change', () => {
+    void send<SetSettingsResponse>({
+      type: 'setSettings',
+      patch: { duplicateMode: radio.value === 'sweep' ? 'sweep' : 'tidy' },
+    });
+  }),
+);
 
 autoIdentifyCheckbox.addEventListener('change', () => {
   void send<SetSettingsResponse>({

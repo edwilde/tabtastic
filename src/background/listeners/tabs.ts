@@ -1,5 +1,31 @@
 import { AUTOSAVE_DELAY_MS, bindings, debouncer, ensureHydrated } from '../runtime';
 import { reconcileBindings } from '../reconcile';
+import { OPENED_QUIET_KEY, OPENED_QUIET_MS, decideOpened, openedKey, pendingKey } from '../../lib/opened';
+
+/**
+ * Record when a tab was opened, honouring Undo's pending marker and the post-startup quiet window
+ */
+async function recordOpened(tab: chrome.tabs.Tab): Promise<void> {
+  if (tab.id === undefined) return;
+  const key = openedKey(tab.id);
+  const pKey = pendingKey(tab.pendingUrl || tab.url || '');
+  const got = await chrome.storage.session.get([key, OPENED_QUIET_KEY, pKey]);
+  const now = Date.now();
+  const decision = decideOpened(now, got[OPENED_QUIET_KEY], got[key], got[pKey]);
+  if (got[pKey] !== undefined) await chrome.storage.session.remove(pKey);
+  if (decision.quietUntil !== undefined) await chrome.storage.session.set({ [OPENED_QUIET_KEY]: decision.quietUntil });
+  if (decision.write !== undefined) await chrome.storage.session.set({ [key]: decision.write });
+}
+
+/**
+ * Move a tab's opened time to the id that replaced it
+ */
+async function moveOpened(from: number, to: number): Promise<void> {
+  const got = await chrome.storage.session.get(openedKey(from));
+  const v = got[openedKey(from)];
+  if (typeof v === 'number') await chrome.storage.session.set({ [openedKey(to)]: v });
+  await chrome.storage.session.remove(openedKey(from));
+}
 
 async function scheduleSave(windowId: number | undefined): Promise<void> {
   if (windowId === undefined || windowId < 0) return;
@@ -24,11 +50,16 @@ async function maybeReconcile(windowId: number | undefined): Promise<void> {
 
 // chrome.tabs.* — covers add/remove/move/attach/detach.
 chrome.tabs.onCreated.addListener((tab) => {
+  void recordOpened(tab);
   void scheduleSave(tab.windowId);
 });
-chrome.tabs.onRemoved.addListener((_id, info) => {
+chrome.tabs.onRemoved.addListener((id, info) => {
+  void chrome.storage.session.remove(openedKey(id));
   if (info.isWindowClosing) return; // window-removed handler will clean up
   void scheduleSave(info.windowId);
+});
+chrome.tabs.onReplaced.addListener((added, removed) => {
+  void moveOpened(removed, added);
 });
 chrome.tabs.onUpdated.addListener((_id, info, tab) => {
   // Filter to "complete" + group-membership changes to avoid debouncer spam
@@ -76,8 +107,11 @@ chrome.windows.onRemoved.addListener((wid) => {
 // Hydrate bindings on startup so projectIdFor() works after SW wake, then
 // auto-bind any windows Chrome restored (session bindings were wiped on quit).
 chrome.runtime.onInstalled.addListener(() => {
+  void chrome.storage.session.set({ [OPENED_QUIET_KEY]: 0 });
   void reconcileBindings();
 });
 chrome.runtime.onStartup.addListener(() => {
-  void reconcileBindings();
+  void chrome.storage.session
+    .set({ [OPENED_QUIET_KEY]: Date.now() + OPENED_QUIET_MS })
+    .then(() => reconcileBindings());
 });

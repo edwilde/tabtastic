@@ -1,6 +1,8 @@
 // Typed message contract between popup/options and the service worker.
 // Append-only — each ticket adds its message types under a fence.
 
+import type { TidyCategory, TidySummary } from './tidy';
+
 export type AnyRequest = { type: string; [k: string]: unknown };
 export type AnyResponse = { ok: boolean; error?: string; [k: string]: unknown };
 
@@ -92,6 +94,40 @@ export type SetSettingsResponse =
   | { ok: true; settings: SettingsState }
   | { ok: false; error: string };
 // === /T3 ===
+
+// === T4: tidy tabs ===
+export type ReopenTab = {
+  url: string;
+  index: number;
+  lastAccessed?: number;
+  openedAt?: number;
+  groupId?: number;
+  discarded?: boolean;
+  persisted?: boolean;
+  persistedAt?: number;
+  persistKey?: string;
+};
+
+export type GetTidySummaryRequest = { type: 'getTidySummary'; windowId: number };
+export type GetTidySummaryResponse =
+  | { ok: true; summary: TidySummary }
+  | { ok: false; error: string };
+
+export type TidyWindowRequest = { type: 'tidyWindow'; windowId: number; category?: TidyCategory };
+export type TidyWindowResponse =
+  | { ok: true; closed: ReopenTab[] }
+  | { ok: false; error: string };
+
+export type CloseTabsRequest = { type: 'closeTabs'; windowId: number; tabIds: number[] };
+export type CloseTabsResponse = TidyWindowResponse;
+
+export type ReopenTabsRequest = { type: 'reopenTabs'; windowId: number; tabs: ReopenTab[] };
+/** `ids` holds the new tab id for each requested tab, in request order, or null when it could not be made */
+export type ReopenTabsResponse = { ok: true; ids: (number | null)[] } | { ok: false; error: string };
+
+export type PersistTabRequest = { type: 'persistTab'; tabId: number; on: boolean };
+export type PersistTabResponse = { ok: true } | { ok: false; error: string };
+// === /T4 ===
 
 // Helper alias for re-export usage.
 export type AnySnapshot = Snapshot;

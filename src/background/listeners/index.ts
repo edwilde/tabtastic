@@ -3,3 +3,4 @@
 import './tabs';
 import './window-focus';
 import './icon';
+import './tidy';
