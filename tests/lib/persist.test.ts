@@ -1,15 +1,69 @@
 import { describe, it, expect } from 'vitest';
-import { persistedFrom, persistedKey, rematch } from '../../src/lib/persist';
+import {
+  PERSIST_EXPIRY_MS,
+  addRecord,
+  expireRecords,
+  persistedKey,
+  persistedKeysFrom,
+  rematch,
+  removeRecord,
+  updateRecord,
+  type CandidateTab,
+  type PersistRecord,
+} from '../../src/lib/persist';
 
-const rec = (url: string, index: number) => ({ url, index, persistedAt: 1 });
+const WIN = ['https://a.test/1', 'https://a.test/2', 'https://a.test/3'];
 
-describe('persistedFrom', () => {
+/**
+ * Build a record with overrides
+ */
+function rec(key: string, url: string, index: number, over: Partial<PersistRecord> = {}): PersistRecord {
+  return { key, url, index, persistedAt: 1, fingerprint: WIN, lastSeen: 1000, ...over };
+}
+
+/**
+ * Build a candidate tab with overrides
+ */
+function cand(id: number, url: string, index: number, windowUrls: string[] = WIN): CandidateTab {
+  return { id, url, index, windowUrls };
+}
+
+describe('persistedKeysFrom', () => {
   /**
-   * Check only numeric marks for the requested ids are returned
+   * Check only string keys for the requested ids are returned
    */
-  it('reads numeric marks for the given ids', () => {
-    const store = { [persistedKey(1)]: 5, [persistedKey(2)]: 'x', [persistedKey(3)]: 9 };
-    expect(persistedFrom(store, [1, 2])).toEqual({ 1: 5 });
+  it('reads string keys for the given ids', () => {
+    const store = { [persistedKey(1)]: 'k1', [persistedKey(2)]: 5, [persistedKey(3)]: 'k3' };
+    expect(persistedKeysFrom(store, [1, 2])).toEqual({ 1: 'k1' });
+  });
+});
+
+describe('record mutations', () => {
+  /**
+   * Check add appends and remove deletes by key
+   */
+  it('adds and removes by key', () => {
+    const added = addRecord([rec('a', 'u', 0)], rec('b', 'u', 1));
+    expect(added.map((r) => r.key)).toEqual(['a', 'b']);
+    expect(removeRecord(added, 'a').map((r) => r.key)).toEqual(['b']);
+  });
+
+  /**
+   * Check update changes only the record with that key
+   */
+  it('updates only the matching record', () => {
+    const got = updateRecord([rec('a', 'u', 0), rec('b', 'u', 0)], 'b', { index: 9 });
+    expect(got.map((r) => r.index)).toEqual([0, 9]);
+  });
+
+  /**
+   * Check records unseen for 14 days expire unless kept
+   */
+  it('expires at 14 days unless kept', () => {
+    const now = 1000 + PERSIST_EXPIRY_MS;
+    const list = [rec('old', 'u', 0), rec('kept', 'u', 0), rec('fresh', 'u', 0, { lastSeen: now - 1 })];
+    expect(expireRecords(list, now, new Set(['kept'])).map((r) => r.key)).toEqual(['kept', 'fresh']);
+    expect(expireRecords(list, now - 1, new Set()).map((r) => r.key)).toEqual(['old', 'kept', 'fresh']);
   });
 });
 
@@ -18,30 +72,38 @@ describe('rematch', () => {
    * Check the copy nearest the old index is chosen when a URL is open twice
    */
   it('picks the nearest index for the same URL', () => {
-    const tabs = [{ id: 10, url: 'a', index: 0 }, { id: 11, url: 'a', index: 5 }];
-    expect(rematch([rec('a', 4)], tabs).map((m) => m.tabId)).toEqual([11]);
+    const tabs = [cand(10, WIN[0]!, 0), cand(11, WIN[0]!, 5)];
+    expect(rematch([rec('a', WIN[0]!, 4)], tabs).map((m) => m.tabId)).toEqual([11]);
   });
 
   /**
-   * Check a record with no open tab at its URL is dropped
+   * Check a record with no open tab at its URL is not matched
    */
-  it('drops a record with no matching tab', () => {
-    expect(rematch([rec('gone', 0)], [{ id: 1, url: 'a', index: 0 }])).toEqual([]);
+  it('skips a record with no matching tab', () => {
+    expect(rematch([rec('a', 'https://gone.test/', 0)], [cand(1, WIN[0]!, 0)])).toEqual([]);
   });
 
   /**
    * Check one tab is never claimed by two records
    */
   it('never claims a tab twice', () => {
-    const got = rematch([rec('a', 0), rec('a', 0)], [{ id: 1, url: 'a', index: 0 }]);
+    const got = rematch([rec('a', WIN[0]!, 0), rec('b', WIN[0]!, 0)], [cand(1, WIN[0]!, 0)]);
     expect(got.map((m) => m.tabId)).toEqual([1]);
   });
 
   /**
-   * Check a second record takes the other copy once the first is claimed
+   * Check a tab in an unrelated window is not matched even with the same URL
    */
-  it('gives each record its own copy', () => {
-    const tabs = [{ id: 1, url: 'a', index: 0 }, { id: 2, url: 'a', index: 1 }];
-    expect(rematch([rec('a', 0), rec('a', 0)], tabs).map((m) => m.tabId)).toEqual([1, 2]);
+  it('requires the window to look like the old one', () => {
+    const other = ['https://z.test/1', 'https://z.test/2', WIN[0]!];
+    expect(rematch([rec('a', WIN[0]!, 0)], [cand(1, WIN[0]!, 0, other)])).toEqual([]);
+  });
+
+  /**
+   * Check a one-tab window can still match its own single-URL fingerprint
+   */
+  it('matches a single-tab fingerprint', () => {
+    const one = [WIN[0]!];
+    expect(rematch([rec('a', WIN[0]!, 0, { fingerprint: one })], [cand(1, WIN[0]!, 0, one)])).toHaveLength(1);
   });
 });

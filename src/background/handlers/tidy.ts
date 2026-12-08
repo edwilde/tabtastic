@@ -1,4 +1,5 @@
-import { closeTabsIn, persistTab, reopenTabs, tidyWindow, windowSummary } from '../tidy';
+import { closeTabsIn, reopenTabs, tidyWindow, windowSummary } from '../tidy';
+import { persistTab } from '../persist';
 import type {
   CloseTabsRequest,
   GetTidySummaryRequest,

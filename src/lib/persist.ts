@@ -1,44 +1,101 @@
+import { URL_MATCH_MIN_SHARED, URL_MATCH_THRESHOLD, scoreUrlSets } from './match';
+
 export const PERSIST_RECORDS_KEY = 'persistedTabs';
+export const PERSIST_EXPIRY_MS = 14 * 86_400_000;
 
 /** What is remembered of a persisted tab so it can be found again after a restart */
 export interface PersistRecord {
+  key: string;
   url: string;
   index: number;
   persistedAt: number;
+  /** The URLs open in the tab's window when the record was last written */
+  fingerprint: string[];
+  lastSeen: number;
+}
+
+/** An open tab with the URLs of every tab in its window */
+export interface CandidateTab {
+  id: number;
+  url: string;
+  index: number;
+  windowUrls: string[];
 }
 
 /**
- * The session-storage key holding when a tab was persisted
+ * The session-storage key holding the record key of a persisted tab
  */
 export function persistedKey(tabId: number): string {
   return `persisted:${tabId}`;
 }
 
 /**
- * Pick the persisted times for the given tab ids out of a session-storage read
+ * Pick the record keys for the given tab ids out of a session-storage read
  */
-export function persistedFrom(store: Record<string, unknown>, ids: number[]): Record<number, number> {
-  const out: Record<number, number> = {};
+export function persistedKeysFrom(store: Record<string, unknown>, ids: number[]): Record<number, string> {
+  const out: Record<number, string> = {};
   for (const id of ids) {
     const v = store[persistedKey(id)];
-    if (typeof v === 'number') out[id] = v;
+    if (typeof v === 'string') out[id] = v;
   }
   return out;
 }
 
 /**
- * Match each record to the open tab with its URL nearest its old index, never claiming a tab twice and dropping records with no match
+ * Add a record to the list
+ */
+export function addRecord(records: PersistRecord[], record: PersistRecord): PersistRecord[] {
+  return [...records, record];
+}
+
+/**
+ * Remove the record with this key
+ */
+export function removeRecord(records: PersistRecord[], key: string): PersistRecord[] {
+  return records.filter((r) => r.key !== key);
+}
+
+/**
+ * Change fields of the record with this key
+ */
+export function updateRecord(
+  records: PersistRecord[],
+  key: string,
+  patch: Partial<Omit<PersistRecord, 'key'>>,
+): PersistRecord[] {
+  return records.map((r) => (r.key === key ? { ...r, ...patch } : r));
+}
+
+/**
+ * Drop records unseen for 14 days, except the kept keys
+ */
+export function expireRecords(records: PersistRecord[], now: number, keep: Set<string>): PersistRecord[] {
+  return records.filter((r) => keep.has(r.key) || now - r.lastSeen < PERSIST_EXPIRY_MS);
+}
+
+/**
+ * Whether a window's URLs overlap the record's fingerprint enough to be the same window
+ */
+function sameWindow(fingerprint: string[], windowUrls: string[]): boolean {
+  const { jaccard, shared } = scoreUrlSets(fingerprint, windowUrls);
+  const distinct = scoreUrlSets(fingerprint, fingerprint).shared;
+  return jaccard >= URL_MATCH_THRESHOLD && shared >= Math.min(URL_MATCH_MIN_SHARED, distinct);
+}
+
+/**
+ * Match each record to the open tab with its URL, in a window that looks like the old one, nearest its old index, never claiming a tab twice
  */
 export function rematch(
   records: PersistRecord[],
-  tabs: { id: number; url: string; index: number }[],
+  tabs: CandidateTab[],
 ): { record: PersistRecord; tabId: number }[] {
   const claimed = new Set<number>();
   const out: { record: PersistRecord; tabId: number }[] = [];
   for (const record of records) {
-    let best: { id: number; index: number } | undefined;
+    let best: CandidateTab | undefined;
     for (const t of tabs) {
       if (t.url !== record.url || claimed.has(t.id)) continue;
+      if (!sameWindow(record.fingerprint, t.windowUrls)) continue;
       if (!best || Math.abs(t.index - record.index) < Math.abs(best.index - record.index)) best = t;
     }
     if (!best) continue;

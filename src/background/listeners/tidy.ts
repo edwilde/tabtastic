@@ -1,5 +1,5 @@
-import { PERSIST_REATTACH_ALARM, SWEEP_ALARM, reattachPersisted, saveRecords, sweep } from '../tidy';
-import { persistedKey } from '../../lib/persist';
+import { SWEEP_ALARM, sweep } from '../tidy';
+import { PERSIST_REATTACH_ALARM, forgetTab, moveMark, reattachPersisted, refreshTab } from '../persist';
 
 /**
  * Create the hourly tidy sweep alarm if it is missing
@@ -10,50 +10,43 @@ async function ensureAlarm(): Promise<void> {
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => void ensureAlarm());
+/**
+ * Schedule a persisted-tab reattach, replacing any pending one so bursts collapse into one run
+ */
+function scheduleReattach(): void {
+  void chrome.alarms.create(PERSIST_REATTACH_ALARM, { delayInMinutes: 0.5 });
+}
+
+/** Set up the sweep alarm, and re-attach marks at once after an extension update or reload */
+chrome.runtime.onInstalled.addListener((details) => {
+  void ensureAlarm();
+  if (details.reason === 'update') void reattachPersisted();
+});
+/** Set up the sweep alarm and schedule a reattach once Chrome has restored windows */
 chrome.runtime.onStartup.addListener(() => {
   void ensureAlarm();
-  void chrome.alarms.create(PERSIST_REATTACH_ALARM, { delayInMinutes: 0.5 });
+  scheduleReattach();
 });
+/** Retry reattaching when a window appears */
+chrome.windows.onCreated.addListener(() => scheduleReattach());
+/** Run the sweep or the reattach when its alarm fires */
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === SWEEP_ALARM) void sweep();
   if (alarm.name === PERSIST_REATTACH_ALARM) void reattachPersisted();
 });
-
-/**
- * Whether a tab carries a persisted mark
- */
-async function isPersisted(tabId: number): Promise<boolean> {
-  const key = persistedKey(tabId);
-  return typeof (await chrome.storage.session.get(key))[key] === 'number';
-}
-
-/**
- * Rewrite the remembered persisted tabs when this tab carries a mark
- */
-async function refreshIfPersisted(tabId: number): Promise<void> {
-  if (await isPersisted(tabId)) await saveRecords();
-}
-
+/** End a closed tab's mark, keeping the record when its window is closing */
 chrome.tabs.onRemoved.addListener((tabId, info) => {
-  void (async () => {
-    if (!(await isPersisted(tabId))) return;
-    await chrome.storage.session.remove(persistedKey(tabId));
-    if (!info.isWindowClosing) await saveRecords();
-  })();
+  void forgetTab(tabId, info.isWindowClosing);
 });
+/** Carry the mark to a replacement tab */
 chrome.tabs.onReplaced.addListener((added, removed) => {
-  void (async () => {
-    const key = persistedKey(removed);
-    const got = (await chrome.storage.session.get(key))[key];
-    if (typeof got !== 'number') return;
-    await chrome.storage.session.set({ [persistedKey(added)]: got });
-    await chrome.storage.session.remove(key);
-  })();
+  void moveMark(removed, added);
 });
+/** Refresh the remembered URL when a persisted tab navigates */
 chrome.tabs.onUpdated.addListener((tabId, info) => {
-  if (info.url) void refreshIfPersisted(tabId);
+  if (info.url) void refreshTab(tabId);
 });
+/** Refresh the remembered index when a persisted tab moves */
 chrome.tabs.onMoved.addListener((tabId) => {
-  void refreshIfPersisted(tabId);
+  void refreshTab(tabId);
 });
