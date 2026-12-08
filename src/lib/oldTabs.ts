@@ -1,5 +1,5 @@
 // Pure helpers for the "due to close" popover and list: date wording, host
-// names, the platform undo hint, and the popup-wide stack of closed batches.
+// names, the platform undo hint, and the popup-wide stack of undoable actions.
 
 import type { ReopenTab } from './messages';
 
@@ -56,25 +56,68 @@ export function hintLabel(platform: string): string {
 }
 
 /**
+ * The hint shown on Close buttons for persisting a tab instead, for a platform string
+ */
+export function persistHint(platform: string): string {
+  return `Hold ${/mac/i.test(platform) ? 'Option' : 'Alt'} to persist`;
+}
+
+/** A persist or release that Undo can reverse; `on` is what the action set */
+export type PersistEntry = { kind: 'persist'; tabId: number; on: boolean };
+
+/** One undoable action: a batch of closed tabs, or a persist or release */
+export type UndoEntry = ReopenTab[] | PersistEntry;
+
+/**
+ * Whether an undo entry is a persist or release rather than a closed batch
+ */
+export function isPersistEntry(entry: UndoEntry): entry is PersistEntry {
+  return !Array.isArray(entry);
+}
+
+/**
+ * Add a persist or release to the stack, returning the entry
+ */
+export function pushPersist(stack: UndoEntry[], tabId: number, on: boolean): PersistEntry {
+  const entry: PersistEntry = { kind: 'persist', tabId, on };
+  stack.push(entry);
+  return entry;
+}
+
+/**
+ * Remove the newest persist entry for a tab that set the given state
+ */
+export function dropPersist(stack: UndoEntry[], tabId: number, on: boolean): void {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const entry = stack[i]!;
+    if (isPersistEntry(entry) && entry.tabId === tabId && entry.on === on) {
+      stack.splice(i, 1);
+      return;
+    }
+  }
+}
+
+/**
  * Add a batch of closed tabs to the stack, ignoring an empty batch
  */
-export function pushBatch(stack: ReopenTab[][], batch: ReopenTab[]): void {
+export function pushBatch(stack: UndoEntry[], batch: ReopenTab[]): void {
   if (batch.length) stack.push(batch);
 }
 
 /**
- * Take the most recently closed batch off the stack
+ * Take the most recent undo entry off the stack
  */
-export function popBatch(stack: ReopenTab[][]): ReopenTab[] | undefined {
+export function popBatch(stack: UndoEntry[]): UndoEntry | undefined {
   return stack.pop();
 }
 
 /**
  * Remove one tab from whichever batch holds it, dropping a batch left empty
  */
-export function removeTab(stack: ReopenTab[][], tab: ReopenTab): void {
+export function removeTab(stack: UndoEntry[], tab: ReopenTab): void {
   for (let i = stack.length - 1; i >= 0; i--) {
     const batch = stack[i]!;
+    if (isPersistEntry(batch)) continue;
     const at = batch.indexOf(tab);
     if (at === -1) continue;
     batch.splice(at, 1);
@@ -103,25 +146,25 @@ export function remapClosed(
 }
 
 /**
- * Remove a specific batch from the stack by identity, wherever it now sits
+ * Remove a specific entry from the stack by identity, wherever it now sits
  */
-export function removeBatch(stack: ReopenTab[][], batch: ReopenTab[]): void {
+export function removeBatch(stack: UndoEntry[], batch: UndoEntry): void {
   const at = stack.lastIndexOf(batch);
   if (at !== -1) stack.splice(at, 1);
 }
 
 /**
- * Take a batch off the stack, returning where it sat or -1 when it was not there
+ * Take an entry off the stack, returning where it sat or -1 when it was not there
  */
-export function takeBatch(stack: ReopenTab[][], batch: ReopenTab[]): number {
+export function takeBatch(stack: UndoEntry[], batch: UndoEntry): number {
   const at = stack.lastIndexOf(batch);
   if (at !== -1) stack.splice(at, 1);
   return at;
 }
 
 /**
- * Put a taken batch back at its old position, or at the end when the stack has shrunk
+ * Put a taken entry back at its old position, or at the end when the stack has shrunk
  */
-export function restoreBatch(stack: ReopenTab[][], batch: ReopenTab[], at: number): void {
+export function restoreBatch(stack: UndoEntry[], batch: UndoEntry, at: number): void {
   stack.splice(at, 0, batch);
 }

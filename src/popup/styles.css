@@ -461,6 +461,7 @@ button.primary.celebrate {
 .g-asleep { --swatch: var(--muted); }
 .g-close { --swatch: #d97706; }
 .g-duplicate { --swatch: var(--danger); }
+.g-persistent { --swatch: var(--tick); }
 .gauge > * { background: var(--swatch); }
 .gauge > .g-asleep {
   background: transparent;
@@ -469,6 +470,12 @@ button.primary.celebrate {
 .gauge > .g-duplicate {
   background: repeating-linear-gradient(135deg, var(--swatch) 0 2px, transparent 2px 4px);
   box-shadow: inset 0 0 0 1px var(--swatch);
+}
+.gauge > .persisted {
+  box-shadow: inset 0 -3px 0 var(--fg);
+}
+.gauge > .g-asleep.persisted {
+  box-shadow: inset 0 0 0 1.5px var(--swatch), inset 0 -3px 0 var(--fg);
 }
 .legend {
   display: flex;
@@ -493,6 +500,9 @@ button.primary.celebrate {
 .legend > .g-asleep::before {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--swatch);
+}
+.legend > .g-persistent::before {
+  box-shadow: inset 0 -3px 0 var(--fg);
 }
 .legend > .g-duplicate::before {
   background: repeating-linear-gradient(135deg, var(--swatch) 0 2px, transparent 2px 4px);
@@ -689,7 +699,9 @@ button.dup-close:hover .dup-sw,
   outline: 2px solid var(--fg);
   outline-offset: 2px;
 }
-.tidy.dup-list-open .tidy-status { visibility: hidden; }
+.tidy.dup-list-open .tidy-status,
+.tidy.persist-list-open .tidy-status { visibility: hidden; }
+.legend > button.g-persistent { text-decoration-color: var(--swatch); }
 .dup-page + .dup-page {
   margin-top: 12px;
   padding-top: 12px;
@@ -834,6 +846,47 @@ button.old-spent:disabled {
   background: none;
   border-color: var(--border);
   color: var(--muted);
+}
+
+/* --- Option held: per-tab Close buttons read Persist --- */
+.lab {
+  display: inline-grid;
+}
+.lab > span {
+  grid-area: 1 / 1;
+}
+.lab-persist,
+body.opt-held button.opt-swap .lab-close {
+  visibility: hidden;
+}
+body.opt-held button.opt-swap .lab-persist {
+  visibility: visible;
+}
+body.opt-held button.opt-swap,
+body.opt-held .dup-copy.dying button.opt-swap {
+  background: var(--surface);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+body.opt-held button.opt-swap:hover,
+body.opt-held button.opt-swap:focus-visible,
+body.opt-held .dup-copy.dying button.opt-swap:hover {
+  background: var(--accent-text);
+  border-color: var(--accent-text);
+  color: var(--accent-fg);
+}
+body.opt-held button.opt-swap .dup-sw,
+body.opt-held .dup-copy.dying button.opt-swap .dup-sw {
+  background: var(--accent-text);
+  box-shadow: none;
+}
+body.opt-held button.opt-swap:hover .dup-sw,
+body.opt-held button.opt-swap:focus-visible .dup-sw {
+  background: var(--accent-fg);
+}
+body.opt-held .gauge > .hl.dying {
+  opacity: 1;
+  outline-style: solid;
 }
 
 /* Page favicons beside titles */

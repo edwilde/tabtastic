@@ -8,12 +8,15 @@ import type {
   CloseTabsResponse,
   GetTidySummaryResponse,
   GetSettingsResponse,
+  PersistTabResponse,
   ReopenTab,
   ReopenTabsResponse,
   TidyWindowResponse,
 } from '../lib/messages';
 import type { TidyCategory } from '../lib/tidy';
 import { attachDupList, attachDupPopover, detachDupPopover } from './dupPopover';
+import { initOptionState } from './persist';
+import { attachPersistList, persistListOpen, syncPersistRow } from './persistList';
 import {
   attachOldList,
   attachOldPopover,
@@ -24,7 +27,17 @@ import {
   undoHint,
 } from './oldPopover';
 import { DEFAULT_SETTINGS } from '../lib/settings';
-import { pushBatch, remapClosed, removeTab, restoreBatch, takeBatch } from '../lib/oldTabs';
+import {
+  dropPersist,
+  isPersistEntry,
+  pushBatch,
+  pushPersist,
+  remapClosed,
+  removeTab,
+  restoreBatch,
+  takeBatch,
+} from '../lib/oldTabs';
+import type { PersistEntry, UndoEntry } from '../lib/oldTabs';
 import type { Project, Snapshot, RestoreFailure } from '../lib/types';
 
 function send<T>(msg: unknown): Promise<T> {
@@ -412,8 +425,8 @@ const LEGEND: [TidyCategory, string][] = [
   ['duplicate', 'duplicate'],
 ];
 
-// Batches of tabs closed from this popup, newest last; Cmd/Ctrl+Z reopens the top one.
-const undoStack: ReopenTab[][] = [];
+// Closed batches and persists made from this popup, newest last; Cmd/Ctrl+Z reverses the top one.
+const undoStack: UndoEntry[] = [];
 // The reopen record of each due tab closed one at a time, so Undo can find its batch.
 const closedById = new Map<number, ReopenTab>();
 let tidyCtx: { block: HTMLElement; windowId: number } | null = null;
@@ -437,6 +450,10 @@ async function undoLast(): Promise<void> {
   const ctx = tidyCtx;
   const batch = undoStack[undoStack.length - 1];
   if (!ctx || !batch || undoing) return;
+  if (isPersistEntry(batch)) {
+    await undoPersist(ctx, batch);
+    return;
+  }
   undoing = true;
   const at = takeBatch(undoStack, batch);
   const held = new Map([...closedById].filter(([, t]) => batch.includes(t)));
@@ -479,6 +496,48 @@ async function undoLast(): Promise<void> {
 }
 
 /**
+ * Persist or release a tab, recording it for Undo; `undo` reverses an earlier one instead. Resolves true on success
+ */
+async function setPersisted(tabId: number, on: boolean, undo: boolean): Promise<boolean> {
+  const r = await send<PersistTabResponse>({ type: 'persistTab', tabId, on });
+  if (!r?.ok) {
+    alertError(r?.error ?? 'Could not update the tab');
+    return false;
+  }
+  if (undo) dropPersist(undoStack, tabId, !on);
+  else pushPersist(undoStack, tabId, on);
+  return true;
+}
+
+/**
+ * Reverse a persist or release; an open dialog row is updated in place, otherwise the gauge refreshes
+ */
+async function undoPersist(ctx: { block: HTMLElement; windowId: number }, entry: PersistEntry): Promise<void> {
+  undoing = true;
+  const at = takeBatch(undoStack, entry);
+  try {
+    const r = await send<PersistTabResponse>({ type: 'persistTab', tabId: entry.tabId, on: !entry.on });
+    if (!r?.ok) {
+      restoreBatch(undoStack, entry, at);
+      alertError(r?.error ?? 'Could not update the tab');
+      return;
+    }
+    if (persistListOpen(ctx.block) && syncPersistRow(ctx.block, entry.tabId, !entry.on)) return;
+    if (oldDialogOpen(ctx.block) && entry.on) {
+      markOldDirty(ctx.block);
+      ctx.block.querySelector('.tidy-status')?.remove();
+      if (remapOldRow(ctx.block, entry.tabId, entry.tabId)) return;
+    }
+    const active = document.activeElement;
+    const refocus = !active || active === document.body || ctx.block.contains(active);
+    await fillTidy(ctx.block, ctx.windowId);
+    if (refocus) focusGauge(ctx.block);
+  } finally {
+    undoing = false;
+  }
+}
+
+/**
  * Focus the legend entry, else a gauge tick, else the gauge itself
  */
 function focusGauge(block: HTMLElement): void {
@@ -491,6 +550,8 @@ function focusGauge(block: HTMLElement): void {
   gauge?.setAttribute('tabindex', '-1');
   gauge?.focus({ preventScroll: true });
 }
+
+initOptionState();
 
 document.addEventListener('keydown', (e) => {
   const mod = undoHint() === '⌘Z' ? e.metaKey : e.ctrlKey;
@@ -517,6 +578,7 @@ async function fillTidy(
   windowId: number,
   closed: ReopenTab[] = [],
   focus = false,
+  persisted: PersistEntry | null = null,
 ): Promise<void> {
   const gen = ++fillGen;
   const resp = await send<GetTidySummaryResponse>({ type: 'getTidySummary', windowId });
@@ -551,6 +613,7 @@ async function fillTidy(
         ? el('button', { type: 'button', class: `g-${c.category}` })
         : el('i', { class: `g-${c.category}` });
       t.dataset.id = String(c.id);
+      if (c.persisted) t.classList.add('persisted');
       if (dup) t.setAttribute('aria-label', `Duplicate, tab ${i + 1}: ${c.title}`);
       else if (due) t.setAttribute('aria-label', `Old tab ${i + 1}: ${c.title}`);
       else t.setAttribute('aria-hidden', 'true');
@@ -568,6 +631,7 @@ async function fillTidy(
   const legend = el('div', { class: 'legend' });
   let dupEntry: HTMLButtonElement | undefined;
   let oldEntry: HTMLButtonElement | undefined;
+  let persistEntry: HTMLButtonElement | undefined;
   for (const [cat, label] of LEGEND) {
     if (cat === 'active' || counts[cat]) {
       const word = cat === 'duplicate' && counts[cat] !== 1 ? 'duplicates' : label;
@@ -584,6 +648,10 @@ async function fillTidy(
         legend.append(el('span', { class: `g-${cat}` }, [text]));
       }
     }
+  }
+  if (counts.persistent) {
+    persistEntry = el('button', { type: 'button', class: 'g-persistent' }, [`${counts.persistent} persistent`]);
+    legend.append(persistEntry);
   }
   const status = el('div', { class: 'tidy-status' });
   if (closed.length) {
@@ -612,6 +680,13 @@ async function fillTidy(
       await fillTidy(block, windowId, [], true);
     });
     status.append(undo);
+  } else if (persisted && undoStack.includes(persisted)) {
+    status.append('Persisted tab. ');
+    const undo = el('button', { class: 'link', type: 'button' }, ['Undo']);
+    undo.addEventListener('click', () => {
+      if (!undoing) void undoPersist({ block, windowId }, persisted);
+    });
+    status.append(undo);
   }
   /**
    * Close every tab of one category through the background, then show Undo
@@ -624,7 +699,7 @@ async function fillTidy(
     } else alertError(r.error);
   };
   if (counts.close) {
-    if (closed.length) {
+    if (status.childNodes.length) {
       const sep = el('span', { class: 'sep' }, ['|']);
       sep.setAttribute('aria-hidden', 'true');
       status.append(sep);
@@ -633,6 +708,20 @@ async function fillTidy(
     go.addEventListener('click', () => void tidyOnly('close'));
     status.append(go);
   }
+  /**
+   * Refresh the gauge once a dialog closes, then restore focus
+   */
+  const settle = (selectors: string[]): void => {
+    void fillTidy(block, windowId).then(() => {
+      for (const sel of selectors) {
+        const n = block.querySelector<HTMLElement>(sel);
+        if (n) {
+          n.focus({ preventScroll: true });
+          return;
+        }
+      }
+    });
+  };
   detachDupPopover(block);
   detachOldPopover(block);
   block.replaceChildren(gauge, legend, ...(status.childNodes.length ? [status] : []));
@@ -650,6 +739,11 @@ async function fillTidy(
           pushBatch(undoStack, r.closed);
           await fillTidy(block, windowId, r.closed, true);
         } else alertError(r.error);
+      },
+      onPersist: async (tabId: number) => {
+        if (!(await setPersisted(tabId, true, false))) return;
+        const top = undoStack[undoStack.length - 1];
+        await fillTidy(block, windowId, [], true, top && isPersistEntry(top) ? top : null);
       },
     };
     if (ticks) attachDupPopover(dup);
@@ -712,23 +806,25 @@ async function fillTidy(
           undoing = false;
         }
       },
-      /**
-       * Refresh the gauge once the chooser closes, then restore focus
-       */
-      onSettle: (selectors: string[]) => {
-        void fillTidy(block, windowId).then(() => {
-          for (const sel of selectors) {
-            const n = block.querySelector<HTMLElement>(sel);
-            if (n) {
-              n.focus({ preventScroll: true });
-              return;
-            }
-          }
-        });
-      },
+      onPersist: setPersisted,
+      onSettle: settle,
     };
     if (ticks) attachOldPopover(old);
     if (oldEntry) attachOldList({ ...old, button: oldEntry, onCloseAll: () => void tidyOnly('close') });
+  }
+  if (persistEntry) {
+    const rows = categories
+      .map((c, i) => ({ ...c, pos: i + 1 }))
+      .filter((c) => c.persisted);
+    attachPersistList({
+      block,
+      gauge,
+      button: persistEntry,
+      rows,
+      now: Date.now(),
+      onPersist: setPersisted,
+      onSettle: settle,
+    });
   }
   if (focus) block.querySelector<HTMLButtonElement>('.tidy-status button')?.focus({ preventScroll: true });
 }

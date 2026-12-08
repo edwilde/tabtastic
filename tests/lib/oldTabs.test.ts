@@ -3,10 +3,14 @@ import {
   agoLabel,
   dayLabel,
   daysAgo,
+  dropPersist,
   hintLabel,
   hostOf,
+  isPersistEntry,
+  persistHint,
   popBatch,
   pushBatch,
+  pushPersist,
   remapClosed,
   removeBatch,
   restoreBatch,
@@ -15,6 +19,7 @@ import {
   spanLabel,
 } from '../../src/lib/oldTabs';
 import type { ReopenTab } from '../../src/lib/messages';
+import type { UndoEntry } from '../../src/lib/oldTabs';
 
 const DAY = 86_400_000;
 const NOW = new Date(2026, 11, 8, 12).getTime();
@@ -212,5 +217,72 @@ describe('takeBatch and restoreBatch', () => {
     restoreBatch(stack, [tab(9)], 7);
     expect(stack).toHaveLength(3);
     expect(stack[2]![0]!.index).toBe(9);
+  });
+});
+
+describe('persistHint', () => {
+  /**
+   * Check macOS names the Option key and other platforms name Alt
+   */
+  it('names the modifier for the platform', () => {
+    expect(persistHint('MacIntel')).toBe('Hold Option to persist');
+    expect(persistHint('Win32')).toBe('Hold Alt to persist');
+  });
+});
+
+describe('persist entries on the undo stack', () => {
+  /**
+   * Check a persist entry is told apart from a closed batch
+   */
+  it('recognises persist entries', () => {
+    const stack: UndoEntry[] = [[tab(1)]];
+    const entry = pushPersist(stack, 7, true);
+    expect(entry).toEqual({ kind: 'persist', tabId: 7, on: true });
+    expect(isPersistEntry(stack[0]!)).toBe(false);
+    expect(isPersistEntry(stack[1]!)).toBe(true);
+  });
+
+  /**
+   * Check popping returns whichever entry is newest, persist or close
+   */
+  it('pops the newest entry whatever its kind', () => {
+    const stack: UndoEntry[] = [];
+    pushBatch(stack, [tab(1)]);
+    const entry = pushPersist(stack, 7, false);
+    expect(popBatch(stack)).toBe(entry);
+    expect(popBatch(stack)).toEqual([tab(1)]);
+  });
+
+  /**
+   * Check dropping removes only the newest matching persist entry
+   */
+  it('drops the newest entry for that tab and state', () => {
+    const stack: UndoEntry[] = [];
+    pushPersist(stack, 7, true);
+    const newest = pushPersist(stack, 7, true);
+    pushPersist(stack, 7, false);
+    const other = pushPersist(stack, 8, true);
+    dropPersist(stack, 7, true);
+    expect(stack).toHaveLength(3);
+    expect(stack).not.toContain(newest);
+    expect(stack).toContain(other);
+    expect(stack.filter((e) => isPersistEntry(e) && e.tabId === 7 && e.on)).toHaveLength(1);
+  });
+
+  /**
+   * Check removing a closed tab leaves persist entries alone
+   */
+  it('keeps persist entries when removing a closed tab', () => {
+    const t = tab(1);
+    const stack: UndoEntry[] = [];
+    pushBatch(stack, [t]);
+    pushPersist(stack, 7, true);
+    removeTab(stack, t);
+    expect(stack).toEqual([{ kind: 'persist', tabId: 7, on: true }]);
+    const again: UndoEntry[] = [];
+    pushBatch(again, [t]);
+    pushPersist(again, 7, true);
+    removeTab(again, tab(99));
+    expect(again).toHaveLength(2);
   });
 });

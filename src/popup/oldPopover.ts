@@ -5,6 +5,7 @@
 import type { ReopenTab } from '../lib/messages';
 import { agoLabel, dayLabel, daysAgo, hintLabel, hostOf, spanLabel } from '../lib/oldTabs';
 import { SHUT, engaged, fitBody, make, shutOthers, withIcon } from './dupPopover';
+import { labelPair, persistTitle } from './persist';
 
 export interface OldTab {
   id: number;
@@ -27,6 +28,8 @@ interface OldShared {
   onClose: (id: number) => Promise<ReopenTab[]>;
   /** Put one closed tab back; resolves to its new tab id, or null when it could not be made */
   onUndo: (id: number) => Promise<number | null>;
+  /** Persist or release one tab; `undo` marks reversing an earlier persist or release. Resolves true when it took effect */
+  onPersist: (id: number, on: boolean, undo: boolean) => Promise<boolean>;
   /** Re-sync the summary after changes; selectors are tried in order to find what to focus afterwards */
   onSettle?: (focusSelectors: string[]) => void;
 }
@@ -40,7 +43,7 @@ export interface OldListOptions extends OldShared {
   onCloseAll: () => void;
 }
 
-type RowState = 'open' | 'closed' | 'gone';
+type RowState = 'open' | 'closed' | 'gone' | 'persisted';
 
 const NS = 'http://www.w3.org/2000/svg';
 const states = new WeakMap<HTMLElement, Map<number, RowState>>();
@@ -163,7 +166,7 @@ interface ActionView {
 }
 
 /**
- * Build the Close button for a due tab; it becomes Undo in place once the tab closes
+ * Build the Close button for a due tab; it becomes Undo in place once the tab closes or is persisted
  */
 function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElement {
   const map = stateMap(o.block);
@@ -182,20 +185,29 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
     b.disabled = false;
     b.removeAttribute('aria-label');
     b.removeAttribute('aria-keyshortcuts');
+    b.removeAttribute('title');
+    b.removeAttribute('aria-description');
     b.className = 'dup-close old-act g-close';
-    view.title.classList.toggle('old-struck', st !== 'open');
+    view.title.classList.toggle('old-struck', st === 'closed' || st === 'gone');
     view.note.textContent = view.idle;
     const t = tick();
     t?.classList.toggle('old-gone', st !== 'open');
     if (t instanceof HTMLButtonElement) {
       t.disabled = st !== 'open';
-      t.setAttribute(
-        'aria-label',
-        st === 'open' ? `Old tab ${r.pos}: ${r.title}` : `Closed, tab ${r.pos}: ${r.title}`,
-      );
+      const lead = st === 'open' ? 'Old tab' : st === 'persisted' ? 'Persisted, tab' : 'Closed, tab';
+      t.setAttribute('aria-label', `${lead} ${r.pos}: ${r.title}`);
     }
     if (st === 'open') {
-      b.replaceChildren(make('span', 'dup-sw'), `Close tab ${r.pos}`);
+      b.className = 'dup-close old-act g-close opt-swap';
+      b.title = persistTitle();
+      b.setAttribute('aria-description', persistTitle());
+      b.replaceChildren(make('span', 'dup-sw'), labelPair(`Close tab ${r.pos}`, `Persist tab ${r.pos}`));
+    } else if (st === 'persisted') {
+      b.className = 'dup-close old-act old-undo';
+      b.setAttribute('aria-label', `Undo persist of tab ${r.pos}`);
+      b.setAttribute('aria-keyshortcuts', undoHint() === '⌘Z' ? 'Meta+Z' : 'Control+Z');
+      b.replaceChildren('Undo', make('kbd', 'old-kbd', undoHint()));
+      view.note.textContent = "Persisted. It won't be listed again";
     } else if (st === 'closed') {
       b.className = 'dup-close old-act old-undo';
       b.setAttribute('aria-label', `Undo close of tab ${r.pos}`);
@@ -230,14 +242,21 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
   if (!hooks) remaps.set(o.block, (hooks = new Map()));
   hooks.set(r.id, remap);
 
-  b.addEventListener('click', async () => {
+  /**
+   * Act on the row: close or persist an open tab, or undo what was done
+   */
+  const act = async (persist: boolean): Promise<void> => {
     const st = map.get(r.id) ?? 'open';
-    if (st !== 'open' && st !== 'closed') return;
+    if (st !== 'open' && st !== 'closed' && st !== 'persisted') return;
     b.disabled = true;
     try {
-      if (st === 'open') {
+      if (st === 'open' && persist) {
+        if (await o.onPersist(r.id, true, false)) map.set(r.id, 'persisted');
+      } else if (st === 'open') {
         const closed = await o.onClose(r.id);
         map.set(r.id, closed.length ? 'closed' : 'gone');
+      } else if (st === 'persisted') {
+        if (await o.onPersist(r.id, false, true)) map.set(r.id, 'open');
       } else {
         const to = await o.onUndo(r.id);
         if (to === null) map.set(r.id, 'gone');
@@ -250,6 +269,12 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
     paint();
     view.changed();
     b.focus({ preventScroll: true });
+  };
+  b.addEventListener('click', (e) => void act(e.altKey));
+  b.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.altKey || (map.get(r.id) ?? 'open') !== 'open') return;
+    e.preventDefault();
+    void act(true);
   });
   paint();
   return b;
@@ -370,7 +395,7 @@ export function attachOldPopover(o: OldPopoverOptions): void {
   o.gauge.addEventListener('pointerover', (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>('button.g-close[data-id]');
     if (!b || open?.pinned || open?.id === Number(b.dataset.id)) return;
-    if (o.block.classList.contains('dup-list-open') || o.block.classList.contains('old-list-open')) return;
+    if (o.block.classList.contains('dup-list-open') || o.block.classList.contains('old-list-open') || o.block.classList.contains('persist-list-open')) return;
     show(Number(b.dataset.id), false, false);
   }, { signal });
   o.block.addEventListener('pointerleave', () => { if (open && !open.pinned) shut(); }, { signal });

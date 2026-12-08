@@ -5,6 +5,7 @@
 
 import { faviconUrl } from '../lib/favicon';
 import type { TidyCategory } from '../lib/tidy';
+import { bindClose, labelPair } from './persist';
 
 export interface GaugeCopy {
   id: number;
@@ -23,6 +24,8 @@ interface DupShared {
   copies: Map<number, GaugeCopy>;
   age: (t: number) => string;
   onClose: (ids: number[]) => void;
+  /** Persist one copy so it is never listed as a duplicate or old again */
+  onPersist: (id: number) => void;
 }
 
 export type DupPopoverOptions = DupShared;
@@ -81,7 +84,7 @@ export function signalFor(block: HTMLElement): AbortSignal {
 export function detachDupPopover(block: HTMLElement): void {
   listeners.get(block)?.abort();
   listeners.delete(block);
-  block.classList.remove('dup-open', 'dup-list-open');
+  block.classList.remove('dup-open', 'dup-list-open', 'persist-list-open');
   document.body.style.minHeight = '';
 }
 
@@ -114,12 +117,12 @@ function copyRows(
     wrap.dataset.copy = String(c.id);
     const b = make('button', `dup-close g-${c.category}`);
     b.type = 'button';
-    b.append(make('span', 'dup-sw'), `Close tab ${c.pos}`);
+    b.append(make('span', 'dup-sw'), labelPair(`Close tab ${c.pos}`, `Persist tab ${c.pos}`));
     b.addEventListener('mouseenter', () => hover(c, true, b));
     b.addEventListener('mouseleave', () => hover(c, false, b));
     b.addEventListener('focus', () => hover(c, true, b));
     b.addEventListener('blur', () => hover(c, false, b));
-    b.addEventListener('click', () => o.onClose([c.id]));
+    bindClose(b, () => o.onClose([c.id]), () => o.onPersist(c.id));
     wrap.append(b);
     if (c.lastAccessed !== undefined) wrap.append(make('span', 'dup-age', o.age(c.lastAccessed)));
     acts.append(wrap);
@@ -255,7 +258,7 @@ export function attachDupPopover(o: DupPopoverOptions): void {
   o.gauge.addEventListener('pointerover', (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>('button[data-id]');
     if (!b || open?.pinned || open?.id === Number(b.dataset.id)) return;
-    if (o.block.classList.contains('dup-list-open') || o.block.classList.contains('old-list-open')) return;
+    if (o.block.classList.contains('dup-list-open') || o.block.classList.contains('old-list-open') || o.block.classList.contains('persist-list-open')) return;
     show(Number(b.dataset.id), false, false);
   }, { signal });
   o.block.addEventListener('pointerleave', () => { if (open && !open.pinned) shut(); }, { signal });
