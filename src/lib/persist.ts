@@ -95,6 +95,18 @@ export function inRestorePeriod(now: number, until: unknown): boolean {
 }
 
 /**
+ * Drop records unseen for 14 days, but never while the restore period is open
+ */
+export function expireAfterRestore(
+  records: PersistRecord[],
+  now: number,
+  keep: Set<string>,
+  restoreUntil: unknown,
+): PersistRecord[] {
+  return inRestorePeriod(now, restoreUntil) ? records : expireRecords(records, now, keep);
+}
+
+/**
  * Drop records unseen for 14 days, except the kept keys
  */
 export function expireRecords(records: PersistRecord[], now: number, keep: Set<string>): PersistRecord[] {

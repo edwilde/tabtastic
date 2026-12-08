@@ -501,7 +501,7 @@ async function undoLast(): Promise<void> {
 async function setPersisted(tabId: number, on: boolean, undo: boolean): Promise<boolean> {
   const r = await send<PersistTabResponse>({ type: 'persistTab', tabId, on });
   if (!r?.ok) {
-    alertError(r?.error ?? 'Could not update the tab');
+    if (!/No tab with id/.test(r?.error ?? '')) alertError(r?.error ?? 'Could not update the tab');
     return false;
   }
   if (undo) dropPersist(undoStack, tabId, !on);

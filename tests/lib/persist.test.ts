@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   PERSIST_EXPIRY_MS,
   addRecord,
+  expireAfterRestore,
   expireRecords,
   inRestorePeriod,
   refreshRecords,
@@ -131,5 +132,17 @@ describe('inRestorePeriod', () => {
     expect(inRestorePeriod(11, 11)).toBe(false);
     expect(inRestorePeriod(10, undefined)).toBe(false);
     expect(inRestorePeriod(10, '99')).toBe(false);
+  });
+});
+
+describe('expireAfterRestore', () => {
+  /**
+   * Check nothing expires while the restore period is open, and old records do once it ends
+   */
+  it('keeps old records during the restore period only', () => {
+    const now = 1000 + PERSIST_EXPIRY_MS;
+    const list = [rec('old', 'u', 0)];
+    expect(expireAfterRestore(list, now, new Set(), now + 1)).toHaveLength(1);
+    expect(expireAfterRestore(list, now, new Set(), now)).toHaveLength(0);
   });
 });

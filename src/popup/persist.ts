@@ -27,10 +27,15 @@ function setHeld(on: boolean): void {
 export function initOptionState(): void {
   if (wired) return;
   wired = true;
+  /**
+   * Set the swapped labels from the Option state of an event
+   */
   const sync = (e: KeyboardEvent | MouseEvent): void => setHeld(e.altKey);
   document.addEventListener('keydown', sync);
   document.addEventListener('keyup', sync);
   document.addEventListener('pointermove', sync);
+  document.addEventListener('pointerover', sync);
+  document.addEventListener('click', sync);
   window.addEventListener('blur', () => setHeld(false));
   document.addEventListener('visibilitychange', () => setHeld(false));
 }

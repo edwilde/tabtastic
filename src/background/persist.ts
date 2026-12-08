@@ -7,7 +7,7 @@ import {
   PERSIST_RESTORE_MS,
   inRestorePeriod,
   addRecord,
-  expireRecords,
+  expireAfterRestore,
   persistedKey,
   persistedKeysFrom,
   refreshRecords,
@@ -119,8 +119,24 @@ export async function refreshAttached(): Promise<void> {
         index: t.index,
         windowUrls: urls.get(t.windowId) ?? [],
       }));
-    return refreshRecords(records, live, Date.now());
+    const now = Date.now();
+    const until = (await chrome.storage.session.get(PERSIST_RESTORE_KEY))[PERSIST_RESTORE_KEY];
+    const refreshed = refreshRecords(records, live, now);
+    return expireAfterRestore(refreshed, now, new Set(Object.values(marks)), until);
   });
+}
+
+/**
+ * Write one persisted tab's remembered URL and index at once
+ */
+export async function recordTab(tabId: number): Promise<void> {
+  const key = await keyOf(tabId);
+  if (!key) return;
+  const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+  if (!tab) return;
+  await withRecords((records) =>
+    updateRecord(records, key, { url: tab.url || tab.pendingUrl || '', index: tab.index, lastSeen: Date.now() }),
+  );
 }
 
 /**
@@ -144,7 +160,7 @@ export async function moveMark(removed: number, added: number): Promise<void> {
 }
 
 /**
- * Attach remembered records that have no tab to the matching open tabs, and expire records unseen for 14 days
+ * Attach remembered records that have no tab to the matching open tabs, 
  */
 export async function reattachPersisted(): Promise<void> {
   await withRecords(async (records) => {
@@ -152,7 +168,7 @@ export async function reattachPersisted(): Promise<void> {
     const ids = all.map((t) => t.id);
     const marks = persistedKeysFrom(await chrome.storage.session.get(ids.map(persistedKey)), ids);
     const attached = new Set(Object.values(marks));
-    const live = expireRecords(records, Date.now(), attached);
+    const live = records;
     const urls = new Map<number, string[]>();
     for (const t of all) urls.set(t.windowId, [...(urls.get(t.windowId) ?? []), t.url || t.pendingUrl || '']);
     const candidates: CandidateTab[] = all

@@ -6,6 +6,7 @@ import {
   inRestore,
   moveMark,
   reattachPersisted,
+  recordTab,
   refreshAttached,
   startRestorePeriod,
 } from '../persist';
@@ -27,10 +28,12 @@ function scheduleReattach(): void {
 }
 
 /**
- * Schedule a refresh of every persisted record from its live tab, collapsing bursts into one run
+ * Schedule a refresh of every persisted record from its live tab, without pushing back one already pending
  */
 function scheduleRefresh(): void {
-  void chrome.alarms.create(PERSIST_REFRESH_ALARM, { delayInMinutes: 1 });
+  void chrome.alarms.get(PERSIST_REFRESH_ALARM).then((pending) => {
+    if (!pending) void chrome.alarms.create(PERSIST_REFRESH_ALARM, { delayInMinutes: 1 });
+  });
 }
 
 /**
@@ -77,9 +80,11 @@ chrome.tabs.onReplaced.addListener((added, removed) => {
 });
 /** Refresh the remembered records when a tab is created */
 chrome.tabs.onCreated.addListener(() => scheduleRefresh());
-/** Refresh the remembered records when a tab navigates */
-chrome.tabs.onUpdated.addListener((_tabId, info) => {
-  if (info.url) scheduleRefresh();
+/** Write a persisted tab's new URL at once and schedule a refresh of the rest */
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (!info.url) return;
+  void recordTab(tabId);
+  scheduleRefresh();
 });
 /** Refresh the remembered records when a tab moves */
 chrome.tabs.onMoved.addListener(() => scheduleRefresh());

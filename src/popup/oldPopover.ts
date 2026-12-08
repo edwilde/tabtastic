@@ -252,6 +252,7 @@ function makeAction(o: OldShared, r: OldTab, view: ActionView): HTMLButtonElemen
     try {
       if (st === 'open' && persist) {
         if (await o.onPersist(r.id, true, false)) map.set(r.id, 'persisted');
+        else if (!(await chrome.tabs.get(r.id).then(() => true, () => false))) map.set(r.id, 'gone');
       } else if (st === 'open') {
         const closed = await o.onClose(r.id);
         map.set(r.id, closed.length ? 'closed' : 'gone');

@@ -13,7 +13,7 @@ import {
   type TidyCategory,
   type TidySummary,
 } from '../lib/tidy';
-import { markTab, persistedInfo } from './persist';
+import { inRestore, markTab, persistedInfo, reattachPersisted } from './persist';
 import { openedFrom, openedKey, pendingKey } from '../lib/opened';
 import type { ReopenTab } from '../lib/messages';
 import type { SettingsState } from '../lib/settings';
@@ -33,6 +33,7 @@ async function carriedAges(): Promise<Record<number, CarriedAge>> {
  * Read a window's tabs in the shape the tidy rules expect
  */
 async function tabsFor(windowId: number): Promise<TabLite[]> {
+  if (await inRestore()) await reattachPersisted();
   const tabs = await chrome.tabs.query({ windowId });
   const withIds = tabs.filter((t): t is chrome.tabs.Tab & { id: number } => t.id !== undefined);
   const opened = openedFrom(
@@ -142,6 +143,7 @@ export async function reopenTabs(windowId: number, tabs: ReopenTab[]): Promise<(
  * Sleep and close stale tabs, and close duplicates when set to, across normal windows
  */
 export async function sweep(): Promise<void> {
+  if (await inRestore()) return;
   const s = await settings.read();
   const sweepDuplicates = s.duplicateMode === 'sweep';
   if (!s.staleSleepEnabled && !s.staleCloseEnabled && !sweepDuplicates) return;
